@@ -22,6 +22,18 @@
 
 #include <algorithm>
 
+#ifndef FREI0R_RESTRICT
+#if defined(_MSC_VER)
+#define FREI0R_RESTRICT __restrict
+#elif defined(__GNUC__) || defined(__clang__)
+#define FREI0R_RESTRICT __restrict__
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+#define FREI0R_RESTRICT restrict
+#else
+#define FREI0R_RESTRICT
+#endif
+#endif
+
 class alphaover : public frei0r::mixer2
 {
 public:
@@ -39,10 +51,10 @@ public:
               const uint32_t* in1,
               const uint32_t* in2)
   {
-    uint8_t *__restrict__ dst = reinterpret_cast<uint8_t*>(out);
-    const uint8_t *__restrict__ src1 = reinterpret_cast<const uint8_t*>(in1);
-    const uint8_t *__restrict__ src2 = reinterpret_cast<const uint8_t*>(in2);
-    const uint32_t *__restrict__ inv = m_inv;
+    uint8_t *FREI0R_RESTRICT dst = reinterpret_cast<uint8_t*>(out);
+    const uint8_t *FREI0R_RESTRICT src1 = reinterpret_cast<const uint8_t*>(in1);
+    const uint8_t *FREI0R_RESTRICT src2 = reinterpret_cast<const uint8_t*>(in2);
+    const uint32_t *FREI0R_RESTRICT inv = m_inv;
 
     for (unsigned int i = 0; i < size; ++i)
     {
