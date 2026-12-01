@@ -113,8 +113,9 @@ archive named `libfrei0r-bundle-static`, a shared library named
 
 Build and install the default dependency-free `core` profile in fresh
 directories.  The source tree also configures `shadert0y`; on Ubuntu install
-`pkg-config`, `libgl-dev`, and `libegl1-mesa-dev` before configuring a native
-bundle build.
+`pkg-config`, `libgl-dev`, and `libegl1-mesa-dev`, and on openSUSE install
+`pkg-config`, `Mesa-libGL-devel`, and `Mesa-libEGL-devel`, before configuring a
+native bundle build.
 
 ```
 cmake -S . -B build/bundle-native -G Ninja \
