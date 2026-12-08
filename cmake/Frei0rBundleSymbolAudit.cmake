@@ -79,7 +79,7 @@ foreach(manifest_spec IN LISTS manifests)
       endforeach()
       if(owner STREQUAL "frei0r-bundle-object-kaleid0sc0pe" AND
          (symbol MATCHES "${approved_cross_translation_unit_pattern}" OR
-          symbol MATCHES "^std::default_delete<f0r_bundle_kaleid0sc0pe::" OR
+          symbol MATCHES "^std::(__[0-9]+::)?default_delete<f0r_bundle_kaleid0sc0pe::" OR
           symbol MATCHES "^typeinfo( name)? for f0r_bundle_kaleid0sc0pe::" OR
           symbol MATCHES "^vtable for f0r_bundle_kaleid0sc0pe::"))
         set(approved TRUE)

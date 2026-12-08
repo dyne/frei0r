@@ -24,6 +24,8 @@
 #include <string>
 #include <stdlib.h>
 
+namespace {
+
 /**
 This filter calculates NDVI or VI values from near-infrared + visible video.
 The index values are mapped to a false color image.
@@ -334,3 +336,5 @@ frei0r::construct<Ndvi> plugin("NDVI filter",
             "Brian Matherly",
             0,2,
             F0R_COLOR_MODEL_RGBA8888);
+
+} // namespace

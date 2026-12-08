@@ -123,6 +123,45 @@ jobs:
           name: release-linux-pkgconfig
           path: build/frei0r.pc
 
+  linux-portable-build:
+    name: Linux portable bundle (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    needs: [release-plan]
+    if: ${{ needs.release-plan.outputs.release == 'True' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm_64, arm_hf, riscv_64]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install build and test tools
+        run: |
+          sudo apt-get update -y -q
+          sudo apt-get install -y -q --no-install-recommends \
+            binutils cmake ninja-build pkg-config qemu-user
+      - name: Install Dyne musl SDK
+        id: musl
+        uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        with:
+          target_arch: ${{ matrix.arch }}
+          version: v4.0.0
+      - name: Build, test and stage static bundle
+        env:
+          CC: ${{ steps.musl.outputs.CC }}
+          CXX: ${{ steps.musl.outputs.CXX }}
+          MUSL_VERSION: ${{ steps.musl.outputs.version }}
+          MUSL_SHA256: ${{ steps.musl.outputs.sha256 }}
+          RELEASE_VERSION: ${{ needs.release-plan.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          python3 cmake/package-linux-portable.py build \
+            "$RELEASE_VERSION" "$ARCH" build-linux-portable release-linux-portable
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-linux-portable-${{ matrix.arch }}
+          path: release-linux-portable/
+          if-no-files-found: error
+
   win-build:
     name: 🪟 win64 build
     runs-on: windows-latest
@@ -307,7 +346,7 @@ jobs:
   publish-release:
     name: 🚀 Publish release
     runs-on: ubuntu-latest
-    needs: [release-plan, win-build, osx-build, linux-build]
+    needs: [release-plan, win-build, osx-build, linux-build, linux-portable-build]
     if: ${{ needs.release-plan.outputs.release == 'True' }}
     outputs:
       version: ${{ steps.publish_release.outputs.version }}
@@ -357,6 +396,7 @@ jobs:
       - win-build
       - osx-build
       - linux-build
+      - linux-portable-build
       - wasi-build
       - emscripten-build
     if: ${{ needs.release-plan.outputs.release == 'True' }}
@@ -417,8 +457,10 @@ jobs:
 
           cp frei0r-bin/release-wasi-package/*.tar.gz .
           cp frei0r-bin/release-emscripten-package/*.tar.gz .
+          python3 cmake/package-linux-portable.py pack \
+            "${{ needs.publish-release.outputs.version }}" frei0r-bin .
 
-          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          sha256sum -- *.zip *.tar.gz > SHA256SUMS.txt
 
       - name: release all archives
         uses: softprops/action-gh-release@v2
