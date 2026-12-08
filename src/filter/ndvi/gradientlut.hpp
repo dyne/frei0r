@@ -22,6 +22,8 @@
 #include <cstdio>
 #endif
 
+namespace {
+
 class GradientLut
 {
 public:
@@ -98,3 +100,5 @@ void GradientLut::print() const {
     }
 #endif
 }
+
+} // namespace

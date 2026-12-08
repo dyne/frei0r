@@ -178,11 +178,21 @@ non-core classifications are:
 | `optional-cairo` | `cairoimagegrid`, `cairogradient`, `mirr0r`, `shake0scillate`, `cairoaffineblend`, `cairoblend` | Cairo |
 | `optional-gavl` | `rgbparade`, `scale0tilt`, `vectorscope` | GAVL |
 | `optional-opengl-egl` | `shadert0y` | OpenGL and EGL |
-| `unsupported-dynamic-loading` | `colgate`, `ndvi` | Dynamic loading; not portable to static hosts |
 
 Install the matching development packages, leave the relevant `WITHOUT_*`
-option off, and use `all` or explicitly name the target.  The two
-`unsupported-dynamic-loading` targets cannot be requested for a static bundle.
+option off, and use `all` or explicitly name the target.
+
+### Linux portable bundles
+
+The `frei0r-<version>_linux-portable.tar.gz` release archive contains static musl
+bundles for `x86_64`, `arm_64`, `arm_hf`, and `riscv_64`. The release workflow
+uses the `all` bundle profile with the Cairo libraries supplied by the pinned
+Dyne SDK. OpenCV and GAVL are unavailable in that SDK, and `shadert0y` requires
+runtime OpenGL/EGL loading. A host links the archive with the matching SDK
+and uses the same descriptor API as the WASM bundle.
+
+See the [Linux portable package guide](cmake/linux-portable.md) for link flags,
+the machine-readable catalog, and the runtime metadata API.
 
 ### WASI and Emscripten bundles
 

@@ -178,19 +178,21 @@ add_test(NAME bundle-default-off
     -P ${CMAKE_CURRENT_SOURCE_DIR}/check-bundle-default-off.cmake
 )
 
+set(core_classifications
+  "brightness|core|language runtime and math library only,colgate|core|language runtime and math library only,ndvi|core|language runtime and math library only")
+set(cairo_classification "cairoimagegrid|optional-cairo|requires Cairo")
 foreach(profile core all)
-  set(profile_arguments
-    "-DEXPECT_CLASSIFICATION_RECORDS=brightness|core|language runtime and math library only,colgate|unsupported-dynamic-loading|uses dynamic loading and is not portable to static hosts")
+  set(profile_classifications "${core_classifications}")
+  set(profile_targets colgate,ndvi)
+  set(profile_arguments)
   if(profile STREQUAL "all")
     list(APPEND profile_arguments -DNATIVE_DEPS=ON)
-    list(REMOVE_ITEM profile_arguments "-DEXPECT_CLASSIFICATION_RECORDS=brightness|core|language runtime and math library only,colgate|unsupported-dynamic-loading|uses dynamic loading and is not portable to static hosts")
-    list(APPEND profile_arguments
-      "-DEXPECT_CLASSIFICATION_RECORDS=brightness|core|language runtime and math library only,cairoimagegrid|optional-cairo|requires Cairo,colgate|unsupported-dynamic-loading|uses dynamic loading and is not portable to static hosts")
+    string(APPEND profile_classifications ",${cairo_classification}")
+    string(APPEND profile_targets ",cairoimagegrid")
     if(WITHOUT_GAVL)
-      list(APPEND profile_arguments -DEXPECT_TARGETS=cairoimagegrid
-        -DEXPECT_NOT_TARGETS=rgbparade,vectorscope)
+      list(APPEND profile_arguments -DEXPECT_NOT_TARGETS=rgbparade,vectorscope)
     else()
-      list(APPEND profile_arguments -DEXPECT_TARGETS=cairoimagegrid,rgbparade)
+      string(APPEND profile_targets ",rgbparade")
     endif()
   endif()
   add_test(NAME bundle-profile-${profile}
@@ -199,6 +201,8 @@ foreach(profile core all)
       -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bundle-profile-${profile}
       -DPROFILE=${profile}
       -DWITHOUT_GAVL=${WITHOUT_GAVL}
+      "-DEXPECT_CLASSIFICATION_RECORDS=${profile_classifications}"
+      "-DEXPECT_TARGETS=${profile_targets}"
       ${profile_arguments}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/check-bundle-profile.cmake
   )
@@ -212,7 +216,7 @@ add_test(NAME bundle-profile-explicit
     -DNATIVE_DEPS=ON
     -DWITHOUT_GAVL=${WITHOUT_GAVL}
     -DEXPECT_TARGETS=brightness,cairoimagegrid
-    "-DEXPECT_CLASSIFICATION_RECORDS=brightness|core|language runtime and math library only,cairoimagegrid|optional-cairo|requires Cairo,colgate|unsupported-dynamic-loading|uses dynamic loading and is not portable to static hosts"
+    "-DEXPECT_CLASSIFICATION_RECORDS=${core_classifications},${cairo_classification}"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/check-bundle-profile.cmake
 )
 add_test(NAME bundle-profile-missing-dependency

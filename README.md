@@ -52,6 +52,11 @@ and made available on
 
 ## https://github.com/dyne/frei0r/releases
 
+The `linux-portable` release includes the static bundle for four Linux musl
+targets, with headers and a JSON catalog of the plugins and their parameters.
+See the [Linux portable package guide](cmake/linux-portable.md) for linking and
+metadata.
+
 Frei0r sourcecode is released under the terms of the GNU General Public License and, eventually other compatible Free Software licenses.
 
 ## Packaging

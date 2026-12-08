@@ -197,7 +197,7 @@ static inline uint8_t convert_linear_rgb_to_srgb_fp(int x)
 }
 
 // Temperature is in Kelvin. Formula from http://en.wikipedia.org/wiki/Planckian_locus#Approximation .
-void convert_color_temperature_to_xyz(float T, float *x, float *y, float *z)
+static void convert_color_temperature_to_xyz(float T, float *x, float *y, float *z)
 {
 	double invT = 1.0 / T;
 	double xc, yc;
