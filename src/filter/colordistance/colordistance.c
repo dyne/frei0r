@@ -164,12 +164,14 @@ void f0r_update(f0r_instance_t instance, double time,
 #endif
 
 	for (; i < len; i++) {
-		uint32_t p = inframe[i];
-		float dr = r1 - (float)(p & 0xffu);
-		float dg = g1 - (float)((p >> 8) & 0xffu);
-		float db = b1 - (float)((p >> 16) & 0xffu);
+		const unsigned char *src = (const unsigned char *)(inframe+i);
+		unsigned char *dst = (unsigned char *)(outframe+i);
+		float dr = r1 - src[0];
+		float dg = g1 - src[1];
+		float db = b1 - src[2];
 		int l = (int)rint(sqrtf(dr * dr + dg * dg + db * db) * SCALE_FACTOR);
 		l = CLAMP(l, 0, 255);
-		outframe[i] = (uint32_t)l | ((uint32_t)l << 8) | ((uint32_t)l << 16) | (p & 0xff000000u);
+		dst[0] = dst[1] = dst[2] = (unsigned char)l;
+		dst[3] = src[3];
 	}
 }

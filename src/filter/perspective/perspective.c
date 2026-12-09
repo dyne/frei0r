@@ -68,6 +68,7 @@ typedef struct perspective_instance {
 	f0r_param_position_t bl;
 	f0r_param_position_t br;
 	int32_t *map;
+	uint32_t *scratch;
 	int map_dirty;
 } perspective_instance_t;
 
@@ -157,6 +158,13 @@ void f0r_get_param_info( f0r_param_info_t* info, int param_index )
 f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 {
 	perspective_instance_t* inst = (perspective_instance_t*)calloc(1, sizeof(*inst));
+	if (!inst) return NULL;
+	if (!width || !height || width > INT32_MAX / height ||
+		(size_t)width * height > SIZE_MAX / sizeof(uint32_t)) {
+		free(inst);
+		return NULL;
+	}
+
 	inst->w = width;
 	inst->h = height;
 	inst->tl.x = 0.0;
@@ -168,34 +176,41 @@ f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 	inst->br.x = 1.0;
 	inst->br.y = 1.0;
 	inst->map = (int32_t*)malloc((size_t)width * height * sizeof(int32_t));
+	inst->scratch = (uint32_t*)malloc((size_t)width * height * sizeof(uint32_t));
+	if (!inst->map || !inst->scratch) {
+		free(inst->map);
+		free(inst->scratch);
+		free(inst);
+		return NULL;
+	}
+
 	inst->map_dirty = 1;
 	return (f0r_instance_t)inst;
 }
 void f0r_destruct(f0r_instance_t instance)
 {
 	perspective_instance_t* inst = (perspective_instance_t*)instance;
+	free(inst->scratch);
 	free(inst->map);
 	free(inst);
 }
 void f0r_set_param_value(f0r_instance_t instance, 
                          f0r_param_t param, int param_index)
 {
-	perspective_instance_t* inst = (perspective_instance_t*)instance;
-	f0r_param_position_t p = *((f0r_param_position_t*)param);
-	switch ( param_index ) {
-		case 0:
-			if (inst->tl.x != p.x || inst->tl.y != p.y) { inst->tl = p; inst->map_dirty = 1; }
-			break;
-		case 1:
-			if (inst->tr.x != p.x || inst->tr.y != p.y) { inst->tr = p; inst->map_dirty = 1; }
-			break;
-		case 2:
-			if (inst->bl.x != p.x || inst->bl.y != p.y) { inst->bl = p; inst->map_dirty = 1; }
-			break;
-		case 3:
-			if (inst->br.x != p.x || inst->br.y != p.y) { inst->br = p; inst->map_dirty = 1; }
-			break;
-		}
+	perspective_instance_t *inst = (perspective_instance_t*)instance;
+	f0r_param_position_t *corner;
+	switch (param_index) {
+	case 0: corner = &inst->tl; break;
+	case 1: corner = &inst->tr; break;
+	case 2: corner = &inst->bl; break;
+	case 3: corner = &inst->br; break;
+	default: return;
+	}
+	const f0r_param_position_t *value = (const f0r_param_position_t*)param;
+	if (corner->x != value->x || corner->y != value->y) {
+		*corner = *value;
+		inst->map_dirty = 1;
+	}
 }
 void f0r_get_param_value(f0r_instance_t instance,
                          f0r_param_t param, int param_index)
@@ -226,6 +241,10 @@ void f0r_update(f0r_instance_t instance, double time,
 	const uint32_t* src = inframe;
 	int len = inst->w * inst->h;
 
+	if (src == dst) {
+		memcpy(inst->scratch, src, (size_t)len * sizeof(*src));
+		src = inst->scratch;
+	}
 	memset(dst, 0, (size_t)len * sizeof(uint32_t));
 
 	if (inst->map_dirty) {

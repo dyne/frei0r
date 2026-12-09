@@ -139,11 +139,11 @@ void f0r_update(f0r_instance_t instance, double time,
 
   for (; i < len; i++)
   {
-    uint32_t p = inframe[i];
-    uint32_t r = p & 0xffu;
-    uint32_t g = (p >> 8) & 0xffu;
-    uint32_t b = (p >> 16) & 0xffu;
+    const unsigned char *src = (const unsigned char *)(inframe+i);
+    unsigned char *dst = (unsigned char *)(outframe+i);
+    uint32_t r = src[0], g = src[1], b = src[2];
     uint32_t l = ((30u * r + 59u * g + 11u * b) * 41944u) >> 22;
-    outframe[i] = l | (l << 8) | (l << 16) | (p & 0xff000000u);
+    dst[0] = dst[1] = dst[2] = (unsigned char)l;
+    dst[3] = src[3];
   }
 }

@@ -246,25 +246,13 @@ static void rebuild_luts(three_point_balance_instance_t* inst) {
 static inline void apply_lut_span(const uint32_t* src, uint32_t* dst, size_t count,
                                   const uint8_t* mapR, const uint8_t* mapG, const uint8_t* mapB)
 {
-  size_t i = 0;
-  for (; i + 3 < count; i += 4) {
-    uint32_t p0 = src[i];
-    uint32_t p1 = src[i + 1];
-    uint32_t p2 = src[i + 2];
-    uint32_t p3 = src[i + 3];
-    dst[i]     = (uint32_t)mapR[p0 & 0xFFu] | ((uint32_t)mapG[(p0 >> 8) & 0xFFu] << 8)
-               | ((uint32_t)mapB[(p0 >> 16) & 0xFFu] << 16) | (p0 & 0xFF000000u);
-    dst[i + 1] = (uint32_t)mapR[p1 & 0xFFu] | ((uint32_t)mapG[(p1 >> 8) & 0xFFu] << 8)
-               | ((uint32_t)mapB[(p1 >> 16) & 0xFFu] << 16) | (p1 & 0xFF000000u);
-    dst[i + 2] = (uint32_t)mapR[p2 & 0xFFu] | ((uint32_t)mapG[(p2 >> 8) & 0xFFu] << 8)
-               | ((uint32_t)mapB[(p2 >> 16) & 0xFFu] << 16) | (p2 & 0xFF000000u);
-    dst[i + 3] = (uint32_t)mapR[p3 & 0xFFu] | ((uint32_t)mapG[(p3 >> 8) & 0xFFu] << 8)
-               | ((uint32_t)mapB[(p3 >> 16) & 0xFFu] << 16) | (p3 & 0xFF000000u);
-  }
-  for (; i < count; i++) {
-    uint32_t p = src[i];
-    dst[i] = (uint32_t)mapR[p & 0xFFu] | ((uint32_t)mapG[(p >> 8) & 0xFFu] << 8)
-           | ((uint32_t)mapB[(p >> 16) & 0xFFu] << 16) | (p & 0xFF000000u);
+  const unsigned char *s = (const unsigned char *)src;
+  unsigned char *d = (unsigned char *)dst;
+  for (size_t i = 0; i < count; ++i, s += 4, d += 4) {
+    d[0] = mapR[s[0]];
+    d[1] = mapG[s[1]];
+    d[2] = mapB[s[2]];
+    d[3] = s[3];
   }
 }
 

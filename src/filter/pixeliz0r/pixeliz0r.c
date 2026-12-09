@@ -1,4 +1,5 @@
 #include "frei0r.h"
+#include "frei0r/rgba.h"
 #include "frei0r/math.h"
 #include <stdlib.h>
 #include <stdint.h>
@@ -22,7 +23,7 @@ static inline uint64_t fast_div_magic(unsigned int d)
     return ((1ULL << 55) + d - 1) / d;
 }
 
-static inline uint32_t average_block(const uint32_t* __restrict__ start,
+static inline uint32_t average_block(const uint32_t* start,
                                      unsigned int bxsize, unsigned int bysize,
                                      unsigned int xsize, unsigned int area, uint64_t magic)
 {
@@ -136,8 +137,8 @@ static inline uint32_t average_block(const uint32_t* __restrict__ start,
          | (((s2 / area) & 0xffu) << 16) | (((s3 / area) & 0xffu) << 24);
 }
 
-static inline void fill_block_fast(uint32_t* __restrict__ start,
-                                   const uint32_t* __restrict__ src_start,
+static inline void fill_block_fast(uint32_t* start,
+                                   const uint32_t* src_start,
                                    unsigned int bxsize, unsigned int bysize,
                                    unsigned int xsize, uint32_t col, unsigned char pass_alpha)
 {
@@ -170,7 +171,7 @@ static inline void fill_block_fast(uint32_t* __restrict__ start,
     }
     else
     {
-        uint32_t col_rgb = col & 0x00FFFFFFu;
+        uint32_t col_rgb = col & frei0r_rgba(255, 255, 255, 0);
 #if defined(__SSE2__)
         if (bxsize >= 4)
         {
@@ -188,7 +189,7 @@ static inline void fill_block_fast(uint32_t* __restrict__ start,
                                      _mm_or_si128(_mm_and_si128(sv, amask), vcol));
                 }
                 for (; x < bxsize; ++x)
-                    p[x] = (s[x] & 0xFF000000u) | col_rgb;
+                    p[x] = (s[x] & frei0r_rgba(0, 0, 0, 255)) | col_rgb;
                 p += xsize;
                 s += xsize;
             }
@@ -200,7 +201,7 @@ static inline void fill_block_fast(uint32_t* __restrict__ start,
         for (unsigned int y = 0; y < bysize; ++y)
         {
             for (unsigned int x = 0; x < bxsize; ++x)
-                p[x] = (s[x] & 0xFF000000u) | col_rgb;
+                p[x] = (s[x] & frei0r_rgba(0, 0, 0, 255)) | col_rgb;
             p += xsize;
             s += xsize;
         }

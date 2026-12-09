@@ -21,30 +21,18 @@
 #include "frei0r.hpp"
 #include "frei0r/math.h"
 
-#ifndef FREI0R_RESTRICT
-#if defined(_MSC_VER)
-#define FREI0R_RESTRICT __restrict
-#elif defined(__GNUC__) || defined(__clang__)
-#define FREI0R_RESTRICT __restrict__
-#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
-#define FREI0R_RESTRICT restrict
-#else
-#define FREI0R_RESTRICT
-#endif
-#endif
-
 #define NBYTES 4
 #define ALPHA 3
 
 class divide : public frei0r::mixer2
 {
-public:
-  uint32_t m_inv[256];
+  uint32_t reciprocal[256];
 
+public:
   divide(unsigned int width, unsigned int height)
   {
-    for (uint32_t s2 = 0; s2 < 256; ++s2)
-      m_inv[s2] = ((1u << 24) + s2) / (1u + s2);
+    for (unsigned int b = 0; b < 256; ++b)
+      reciprocal[b] = ((1u << 24) + b) / (1 + b);
   }
 
   /**
@@ -58,20 +46,24 @@ public:
               const uint32_t* in1,
               const uint32_t* in2)
   {
-    const uint8_t *FREI0R_RESTRICT src1 = reinterpret_cast<const uint8_t*>(in1);
-    const uint8_t *FREI0R_RESTRICT src2 = reinterpret_cast<const uint8_t*>(in2);
-    uint8_t *FREI0R_RESTRICT dst = reinterpret_cast<uint8_t*>(out);
-    const uint32_t *FREI0R_RESTRICT inv = m_inv;
-
-    for (uint32_t i = 0; i < size; ++i)
+    const uint8_t *src1 = reinterpret_cast<const uint8_t*>(in1);
+    const uint8_t *src2 = reinterpret_cast<const uint8_t*>(in2);
+    uint8_t *dst = reinterpret_cast<uint8_t*>(out);
+    uint32_t sizeCounter = size;
+            
+    uint32_t b, result;
+  
+    while (sizeCounter--)
       {
-        uint32_t r0 = ((uint32_t)src1[0] * inv[src2[0]]) >> 16;
-        uint32_t r1 = ((uint32_t)src1[1] * inv[src2[1]]) >> 16;
-        uint32_t r2 = ((uint32_t)src1[2] * inv[src2[2]]) >> 16;
-        dst[0] = (uint8_t)(r0 > 255u ? 255u : r0);
-        dst[1] = (uint8_t)(r1 > 255u ? 255u : r1);
-        dst[2] = (uint8_t)(r2 > 255u ? 255u : r2);
-        dst[3] = src1[3] < src2[3] ? src1[3] : src2[3];
+        for (b = 0; b < ALPHA; b++)
+          {
+            // Exact for byte inputs, including the 256 denominator.
+            result = (src1[b] * reciprocal[src2[b]]) >> 16;
+            dst[b] = MIN(result, 255u);
+          }
+  
+        dst[ALPHA] = MIN(src1[ALPHA], src2[ALPHA]);
+  
         src1 += NBYTES;
         src2 += NBYTES;
         dst += NBYTES;

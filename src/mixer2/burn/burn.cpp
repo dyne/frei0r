@@ -26,20 +26,15 @@
 
 namespace {
 
-struct BurnLut {
-  uint8_t table[256][256];
-  BurnLut() {
-    for (int a = 0; a < 256; ++a) {
-      const int num = (255 - a) << 8;
-      for (int b = 0; b < 256; ++b) {
-        const int tmp = num / (b + 1);
-        table[a][b] = static_cast<uint8_t>(CLAMP0255(255 - tmp));
-      }
-    }
+struct BurnReciprocals {
+  uint32_t values[256];
+  BurnReciprocals() {
+    for (uint32_t b = 0; b < 256; ++b)
+      values[b] = ((1u << 24) + b) / (b + 1);
   }
 };
 
-static const BurnLut kBurnLut;
+static const BurnReciprocals reciprocals;
 
 } // namespace
 
@@ -63,16 +58,17 @@ public:
               const uint32_t* in1,
               const uint32_t* in2)
   {
-    const uint8_t* __restrict__ src1 = reinterpret_cast<const uint8_t*>(in1);
-    const uint8_t* __restrict__ src2 = reinterpret_cast<const uint8_t*>(in2);
-    uint8_t* __restrict__ dst = reinterpret_cast<uint8_t*>(out);
+    const uint8_t* src1 = reinterpret_cast<const uint8_t*>(in1);
+    const uint8_t* src2 = reinterpret_cast<const uint8_t*>(in2);
+    uint8_t* dst = reinterpret_cast<uint8_t*>(out);
     const size_t total_bytes = static_cast<size_t>(size) * NBYTES;
 
     for (size_t i = 0; i < total_bytes; i += NBYTES)
       {
-        dst[i + 0] = kBurnLut.table[src1[i + 0]][src2[i + 0]];
-        dst[i + 1] = kBurnLut.table[src1[i + 1]][src2[i + 1]];
-        dst[i + 2] = kBurnLut.table[src1[i + 2]][src2[i + 2]];
+        for (unsigned int k = 0; k < ALPHA; ++k) {
+          const uint32_t q = ((255u - src1[i+k]) * reciprocals.values[src2[i+k]]) >> 16;
+          dst[i+k] = q < 255 ? static_cast<uint8_t>(255 - q) : 0;
+        }
         dst[i + ALPHA] = MIN(src1[i + ALPHA], src2[i + ALPHA]);
       }
   }
@@ -84,3 +80,4 @@ static frei0r::construct<burn> plugin("burn",
                                "Jean-Sebastien Senecal",
                                0,2,
                                F0R_COLOR_MODEL_RGBA8888);
+                               

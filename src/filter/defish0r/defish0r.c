@@ -327,6 +327,7 @@ typedef struct
 	float mpar;
 	float par;
 	float *map;
+	uint32_t *scratch;
 	int lbox;
 	float stretch;
 	float yScale;
@@ -517,6 +518,7 @@ f0r_instance_t  f0r_construct(unsigned int width, unsigned int height)
 	param *p;
 
 	p=(param*)calloc(1, sizeof(param));
+	if (!p) return NULL;
 
 	p->w=width;
 	p->h=height;
@@ -534,6 +536,13 @@ f0r_instance_t  f0r_construct(unsigned int width, unsigned int height)
 	p->yScale = 1.0f;	//separate Y stretch
 
 	p->map=(float*)calloc(1, sizeof(float)*(p->w*p->h*2+2));
+	p->scratch = (uint32_t*)malloc((size_t)width * height * sizeof(uint32_t));
+	if (!p->scratch || !p->map) {
+		free(p->scratch);
+		free(p->map);
+		free(p);
+		return NULL;
+	}
 	p->interpol=set_intp(*p);
 
 	make_map(*p);
@@ -549,6 +558,7 @@ void f0r_destruct(f0r_instance_t instance)
 	param *p;
 	p=(param*)instance;
 
+	free(p->scratch);
 	free(p->map);
 	free(instance);
 }
@@ -782,6 +792,10 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 
 	p=(param*)instance;
 
+	if (outframe == inframe) {
+		memcpy(p->scratch, inframe, (size_t)p->w * p->h * sizeof(*inframe));
+		inframe = p->scratch;
+	}
 	remap32(p->w, p->h, p->w, p->h, (unsigned char*) inframe, (unsigned char*) outframe, p->map, 0, p->interpol);
 
 }

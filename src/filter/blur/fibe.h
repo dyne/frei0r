@@ -144,7 +144,15 @@ static void rep(float v1, float v2, float c, float *i1, float *i2, int n,  float
 //loops rearanged for more locality (better cache hit ratio)
 //outer (vertical) loop 2x unroll to break dependency chain
 //simplified indexes
-static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outframe, float_rgba *restrict s, int w, int h, float a, int ec)
+static inline void fibe_unpack(float_rgba *dst, const uint32_t *pixel)
+{
+    const uint8_t *rgba = (const uint8_t *)pixel;
+    dst->r = rgba[0];
+    dst->g = rgba[1];
+    dst->b = rgba[2];
+}
+
+static void fibe1o_8(const uint32_t* inframe, uint32_t* outframe, float_rgba *s, int w, int h, float a, int ec)
 {
     int i,j;
     float b,g,g4,avg,avg1,cr,cg,cb,g4a,g4b;
@@ -168,9 +176,7 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             cr=0.0;cg=0.0;cb=0.0;
             for (j=0;j<avg;j++)
             {
-                s[p+j].r=(float)(inframe[p+j]&0xFF);
-                s[p+j].g=(float)((inframe[p+j]&0xFF00)>>8);
-                s[p+j].b=(float)((inframe[p+j]&0xFF0000)>>16);
+                fibe_unpack(&s[p+j], &inframe[p+j]);
                 cr=cr+s[p+j].r;
                 cg=cg+s[p+j].g;
                 cb=cb+s[p+j].b;
@@ -183,9 +189,7 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         else
             for (j=0;j<avg;j++)
             {
-                s[p+j].r=(float)(inframe[p+j]&0xFF);
-                s[p+j].g=(float)((inframe[p+j]&0xFF00)>>8);
-                s[p+j].b=(float)((inframe[p+j]&0xFF0000)>>16);
+                fibe_unpack(&s[p+j], &inframe[p+j]);
             }
 
         for (j=1;j<avg;j++)	//tja  (ze pretvorjeni)
@@ -196,9 +200,7 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         }
         for (j=avg;j<w;j++)	//tja  (s pretvorbo)
         {
-            s[p+j].r=(float)(inframe[p+j]&0xFF);
-            s[p+j].g=(float)((inframe[p+j]&0xFF00)>>8);
-            s[p+j].b=(float)((inframe[p+j]&0xFF0000)>>16);
+            fibe_unpack(&s[p+j], &inframe[p+j]);
             s[p+j].r=s[p+j].r+a*s[p+j-1].r;
             s[p+j].g=s[p+j].g+a*s[p+j-1].g;
             s[p+j].b=s[p+j].b+a*s[p+j-1].b;
@@ -265,9 +267,7 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             cr=0.0;cg=0.0;cb=0.0;
             for (j=0;j<avg;j++)
             {
-                s[p+j].r=(float)(inframe[p+j]&0xFF);
-                s[p+j].g=(float)((inframe[p+j]&0xFF00)>>8);
-                s[p+j].b=(float)((inframe[p+j]&0xFF0000)>>16);
+                fibe_unpack(&s[p+j], &inframe[p+j]);
                 cr=cr+s[p+j].r;
                 cg=cg+s[p+j].g;
                 cb=cb+s[p+j].b;
@@ -279,9 +279,7 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             cr=0.0;cg=0.0;cb=0.0;
             for (j=0;j<avg;j++)
             {
-                s[pw+j].r=(float)(inframe[pw+j]&0xFF);
-                s[pw+j].g=(float)((inframe[pw+j]&0xFF00)>>8);
-                s[pw+j].b=(float)((inframe[pw+j]&0xFF0000)>>16);
+                fibe_unpack(&s[pw+j], &inframe[pw+j]);
                 cr=cr+s[pw+j].r;
                 cg=cg+s[pw+j].g;
                 cb=cb+s[pw+j].b;
@@ -295,15 +293,11 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         {
             for (j=0;j<avg;j++)
             {
-                s[p+j].r=(float)(inframe[p+j]&0xFF);
-                s[p+j].g=(float)((inframe[p+j]&0xFF00)>>8);
-                s[p+j].b=(float)((inframe[p+j]&0xFF0000)>>16);
+                fibe_unpack(&s[p+j], &inframe[p+j]);
             }
             for (j=0;j<avg;j++)
             {
-                s[pw+j].r=(float)(inframe[pw+j]&0xFF);
-                s[pw+j].g=(float)((inframe[pw+j]&0xFF00)>>8);
-                s[pw+j].b=(float)((inframe[pw+j]&0xFF0000)>>16);
+                fibe_unpack(&s[pw+j], &inframe[pw+j]);
             }
         }
         for (j=1;j<avg;j++)	//tja  (ze pretvojeni)
@@ -319,15 +313,11 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         for (j=avg;j<w;j++)	//tja  (s pretvorbo)
         {
             pj=p+j;pwj=pw+j;
-            s[pj].r=(float)(inframe[pj]&0xFF);
-            s[pj].g=(float)((inframe[pj]&0xFF00)>>8);
-            s[pj].b=(float)((inframe[pj]&0xFF0000)>>16);
+            fibe_unpack(&s[pj], &inframe[pj]);
             s[pj].r=s[pj].r+a*s[pj-1].r;
             s[pj].g=s[pj].g+a*s[pj-1].g;
             s[pj].b=s[pj].b+a*s[pj-1].b;
-            s[pwj].r=(float)(inframe[pwj]&0xFF);
-            s[pwj].g=(float)((inframe[pwj]&0xFF00)>>8);
-            s[pwj].b=(float)((inframe[pwj]&0xFF0000)>>16);
+            fibe_unpack(&s[pwj], &inframe[pwj]);
             s[pwj].r=s[pwj].r+a*s[pwj-1].r;
             s[pwj].g=s[pwj].g+a*s[pwj-1].g;
             s[pwj].b=s[pwj].b+a*s[pwj-1].b;
@@ -461,7 +451,8 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             s[i+p].r=g4a*cr+g4b*(s[i+p].r-cr);
             s[i+p].g=g4a*cg+g4b*(s[i+p].g-cg);
             s[i+p].b=g4a*cb+g4b*(s[i+p].b-cb);
-            outframe[p+i]=((uint32_t)s[p+i].r&0xFF) | (((uint32_t)s[p+i].g&0xFF)<<8) | (((uint32_t)s[p+i].b&0xFF)<<16) | (inframe[p+i]&0xFF000000u);
+            outframe[p+i] = frei0r_rgba((uint32_t)s[p+i].r, (uint32_t)s[p+i].g, (uint32_t)s[p+i].b,
+                        ((const uint8_t *)&inframe[p+i])[3]);
         }
     }
     else
@@ -471,16 +462,17 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             s[j+p].r=g4b*s[j+p].r;	//rep V
             s[j+p].g=g4b*s[j+p].g;
             s[j+p].b=g4b*s[j+p].b;
-            outframe[p+j]=((uint32_t)s[p+j].r&0xFF) | (((uint32_t)s[p+j].g&0xFF)<<8) | (((uint32_t)s[p+j].b&0xFF)<<16) | (inframe[p+j]&0xFF000000u);
+            outframe[p+j] = frei0r_rgba((uint32_t)s[p+j].r, (uint32_t)s[p+j].g, (uint32_t)s[p+j].b,
+                        ((const uint8_t *)&inframe[p+j])[3]);
         }
     }
 
     for (i=h-2;i>=0;i--)	//po vrsticah navzgor
     {
-        float_rgba *restrict r0 = &s[i*w];
-        const float_rgba *restrict r1 = &s[(i+1)*w];
-        const uint32_t *restrict inr = &inframe[i*w];
-        uint32_t *restrict outr = &outframe[i*w];
+        float_rgba *r0 = &s[i*w];
+        const float_rgba *r1 = &s[(i+1)*w];
+        const uint32_t *inr = &inframe[i*w];
+        uint32_t *outr = &outframe[i*w];
         for (j=0;j<w;j++)	//po stolpcih
         {
             float vr = a*r1[j].r + g4*r0[j].r;
@@ -489,7 +481,8 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             r0[j].r = vr;
             r0[j].g = vg;
             r0[j].b = vb;
-            outr[j] = ((uint32_t)vr&0xFF) | (((uint32_t)vg&0xFF)<<8) | (((uint32_t)vb&0xFF)<<16) | (inr[j]&0xFF000000u);
+            outr[j] = frei0r_rgba((uint32_t)vr, (uint32_t)vg, (uint32_t)vb,
+                        ((const uint8_t *)&inr[j])[3]);
         }
     }
 
@@ -499,12 +492,13 @@ static void fibe1o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
 // 2-tap IIR v stirih smereh   a only verzija, a0=1.0
 //desno kompenzacijo izracuna direktno (rdx,rsx,rcx)
 //optimized for speed
-static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outframe, float_rgba *restrict s, int w, int h, float a1, float a2,  float rd1, float rd2, float rs1, float rs2, float rc1, float rc2, int ec)
+static void fibe2o_8(const uint32_t* inframe, uint32_t* outframe, float_rgba *s, int w, int h, float a1, float a2,  float rd1, float rd2, float rs1, float rs2, float rc1, float rc2, int ec)
 {
     float cr,cg,cb,g,g4,avg,gavg,avgg,iavg;
     float_rgba rep1,rep2;
     int i,j;
     int jw,jww,h1w,h2w,iw,i1w,i2w;
+    const int right_start = w - EDGEAVG > EDGEAVG ? w - EDGEAVG : EDGEAVG;
 
     g=1.0/(1.0+a1+a2);
     g4=1.0/g/g/g/g;
@@ -521,9 +515,7 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         {	//edge comp (popvprecje prvih)
             for (i=0;i<avg;i++)
             {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
+                fibe_unpack(&s[jw+i], &inframe[jw+i]);
                 cr=cr+s[jw+i].r;
                 cg=cg+s[jw+i].g;
                 cb=cb+s[jw+i].b;
@@ -533,9 +525,7 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         else
             for (i=0;i<avg;i++)
             {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
+                fibe_unpack(&s[jw+i], &inframe[jw+i]);
             }
 
         s[jw].r=g4*s[jw].r-(a1+a2)*g*cr;
@@ -548,24 +538,18 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         if (ec!=0)
         {	//edge comp za nazaj
             cr=0.0;cg=0.0;cb=0.0;
-            for (i=w-avg;i<w;i++)
+            for (i=w-EDGEAVG;i<w;i++)
             {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
-                cr=cr+s[jw+i].r;
-                cg=cg+s[jw+i].g;
-                cb=cb+s[jw+i].b;
+                const uint8_t *pixel = (const uint8_t *)&inframe[jw+i];
+                cr += pixel[0];
+                cg += pixel[1];
+                cb += pixel[2];
             }
             cr=cr*gavg; cg=cg*gavg; cb=cb*gavg;
         }
-        else
-            for (i=w-avg;i<w;i++)
-            {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
-            }
+        /* On eight-wide input the left span already covers the right edge. */
+        for (i=right_start; i<w; i++)
+            fibe_unpack(&s[jw+i], &inframe[jw+i]);
 
         for (i=2;i<avg;i++)	//tja (ze pretv. levo)
         {
@@ -576,15 +560,13 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
 
         for (i=avg;i<w-avg;i++)	//tja (s pretvorbo)
         {
-            s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-            s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-            s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
+            fibe_unpack(&s[jw+i], &inframe[jw+i]);
             s[jw+i].r=g4*s[jw+i].r-a1*s[jw+i-1].r-a2*s[jw+i-2].r;
             s[jw+i].g=g4*s[jw+i].g-a1*s[jw+i-1].g-a2*s[jw+i-2].g;
             s[jw+i].b=g4*s[jw+i].b-a1*s[jw+i-1].b-a2*s[jw+i-2].b;
         }
 
-        for (i=w-avg;i<w;i++)	//tja (ze pretv. desno)
+        for (i=right_start; i<w; i++)	//tja (ze pretv. desno)
         {
             s[jw+i].r=g4*s[jw+i].r-a1*s[jw+i-1].r-a2*s[jw+i-2].r;
             s[jw+i].g=g4*s[jw+i].g-a1*s[jw+i-1].g-a2*s[jw+i-2].g;
@@ -667,9 +649,7 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         {	//edge comp (popvprecje prvih)
             for (i=0;i<avg;i++)
             {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
+                fibe_unpack(&s[jw+i], &inframe[jw+i]);
                 cr=cr+s[jw+i].r;
                 cg=cg+s[jw+i].g;
                 cb=cb+s[jw+i].b;
@@ -679,9 +659,7 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         else
             for (i=0;i<avg;i++)
             {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
+                fibe_unpack(&s[jw+i], &inframe[jw+i]);
             }
         s[jw].r=g4*s[jw].r-(a1+a2)*g*cr;
         s[jw].g=g4*s[jw].g-(a1+a2)*g*cg;
@@ -693,24 +671,18 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         if (ec!=0)
         {	//edge comp za nazaj
             cr=0.0;cg=0.0;cb=0.0;
-            for (i=w-avg;i<w;i++)
+            for (i=w-EDGEAVG;i<w;i++)
             {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
-                cr=cr+s[jw+i].r;
-                cg=cg+s[jw+i].g;
-                cb=cb+s[jw+i].b;
+                const uint8_t *pixel = (const uint8_t *)&inframe[jw+i];
+                cr += pixel[0];
+                cg += pixel[1];
+                cb += pixel[2];
             }
             cr=cr*gavg; cg=cg*gavg; cb=cb*gavg;
         }
-        else
-            for (i=w-avg;i<w;i++)
-            {
-                s[jw+i].r=(float)(inframe[jw+i]&0xFF);
-                s[jw+i].g=(float)((inframe[jw+i]&0xFF00)>>8);
-                s[jw+i].b=(float)((inframe[jw+i]&0xFF0000)>>16);
-            }
+        /* On eight-wide input the left span already covers the right edge. */
+        for (i=right_start; i<w; i++)
+            fibe_unpack(&s[jw+i], &inframe[jw+i]);
 
         for (i=2;i<avg;i++)	//tja  (ze pretv. levo)
         {
@@ -720,14 +692,14 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         }
 
         {
-            float_rgba *restrict row = &s[jw];
-            const uint32_t *restrict inr = &inframe[jw];
+            float_rgba *row = &s[jw];
+            const uint32_t *inr = &inframe[jw];
             float r1 = row[EDGEAVG-1].r, r2 = row[EDGEAVG-2].r;
             float g1 = row[EDGEAVG-1].g, g2 = row[EDGEAVG-2].g;
             float b1 = row[EDGEAVG-1].b, b2 = row[EDGEAVG-2].b;
             for (i=EDGEAVG;i<w-EDGEAVG;i++)	//tja  (s retvorbo)
             {
-                uint32_t px = inr[i];
+                uint32_t px = frei0r_rgba_bits(inr[i]);
                 float r0 = g4*(float)(px&0xFF) - a1*r1 - a2*r2;
                 float g0 = g4*(float)((px>>8)&0xFF) - a1*g1 - a2*g2;
                 float b0 = g4*(float)((px>>16)&0xFF) - a1*b1 - a2*b2;
@@ -738,7 +710,7 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             }
         }
 
-        for (i=w-avg;i<w;i++)	//tja  (ze pretv. desno)
+        for (i=right_start; i<w; i++)	//tja  (ze pretv. desno)
         {
             s[jw+i].r=g4*s[jw+i].r-a1*s[jw+i-1].r-a2*s[jw+i-2].r;
             s[jw+i].g=g4*s[jw+i].g-a1*s[jw+i-1].g-a2*s[jw+i-2].g;
@@ -770,9 +742,9 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         s[jww-2].b=s[jww-2].b-a1*s[jww-1].b-a2*rep1.b;
 
         {
-            float_rgba *restrict row = &s[jw];
-            const float_rgba *restrict row1 = &s[jw-w];
-            const float_rgba *restrict row2 = &s[jw-2*w];
+            float_rgba *row = &s[jw];
+            const float_rgba *row1 = &s[jw-w];
+            const float_rgba *row2 = &s[jw-2*w];
             float r1 = row[w-2].r, r2 = row[w-1].r;
             float g1 = row[w-2].g, g2 = row[w-1].g;
             float b1 = row[w-2].b, b2 = row[w-1].b;
@@ -846,7 +818,8 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         if (s[j+h1w].g<0.0) s[j+h1w].g=0.0;
         if (s[j+h1w].b>255) s[j+h1w].b=255.0;
         if (s[j+h1w].b<0.0) s[j+h1w].b=0.0;
-        outframe[j+h1w]=((uint32_t)s[j+h1w].r&0xFF) | (((uint32_t)s[j+h1w].g&0xFF)<<8) | (((uint32_t)s[j+h1w].b&0xFF)<<16) | (inframe[j+h1w]&0xFF000000u);
+        outframe[j+h1w] = frei0r_rgba((uint32_t)s[j+h1w].r, (uint32_t)s[j+h1w].g, (uint32_t)s[j+h1w].b,
+                        ((const uint8_t *)&inframe[j+h1w])[3]);
         s[j+h2w].r=s[j+h2w].r-a1*s[j+h1w].r-a2*rep1.r;
         s[j+h2w].g=s[j+h2w].g-a1*s[j+h1w].g-a2*rep1.g;
         s[j+h2w].b=s[j+h2w].b-a1*s[j+h1w].b-a2*rep1.b;
@@ -856,17 +829,18 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
         if (s[j+h2w].g<0.0) s[j+h2w].g=0.0;
         if (s[j+h2w].b>255) s[j+h2w].b=255.0;
         if (s[j+h2w].b<0.0) s[j+h2w].b=0.0;
-        outframe[j+h2w]=((uint32_t)s[j+h2w].r&0xFF) | (((uint32_t)s[j+h2w].g&0xFF)<<8) | (((uint32_t)s[j+h2w].b&0xFF)<<16) | (inframe[j+h2w]&0xFF000000u);
+        outframe[j+h2w] = frei0r_rgba((uint32_t)s[j+h2w].r, (uint32_t)s[j+h2w].g, (uint32_t)s[j+h2w].b,
+                        ((const uint8_t *)&inframe[j+h2w])[3]);
     }
 
     //ostale vrstice
     for (i=h-3;i>=0;i--)		//gor
     {
-        float_rgba *restrict r0 = &s[i*w];
-        const float_rgba *restrict r1 = &s[(i+1)*w];
-        const float_rgba *restrict r2 = &s[(i+2)*w];
-        const uint32_t *restrict inr = &inframe[i*w];
-        uint32_t *restrict outr = &outframe[i*w];
+        float_rgba *r0 = &s[i*w];
+        const float_rgba *r1 = &s[(i+1)*w];
+        const float_rgba *r2 = &s[(i+2)*w];
+        const uint32_t *inr = &inframe[i*w];
+        uint32_t *outr = &outframe[i*w];
         for (j=0;j<w;j++)
         {
             float vr = r0[j].r - a1*r1[j].r - a2*r2[j].r;
@@ -878,7 +852,8 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
             r0[j].r = vr;
             r0[j].g = vg;
             r0[j].b = vb;
-            outr[j] = ((uint32_t)vr&0xFF) | (((uint32_t)vg&0xFF)<<8) | (((uint32_t)vb&0xFF)<<16) | (inr[j]&0xFF000000u);
+            outr[j] = frei0r_rgba((uint32_t)vr, (uint32_t)vg, (uint32_t)vb,
+                        ((const uint8_t *)&inr[j])[3]);
         }
     }
 
@@ -889,8 +864,8 @@ static void fibe2o_8(const uint32_t* restrict inframe, uint32_t* restrict outfra
 //a only verzija, a0=1.0
 //edge efekt na desni kompenzira tako, da racuna 256 vzorcev
 //cez rob in in gre potem nazaj
-static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outframe,
-                    float_rgba *restrict s, float_rgba *restrict lb, float_rgba *restrict bot_avg,
+static void fibe3_8(const uint32_t* inframe, uint32_t* outframe,
+                    float_rgba *s, float_rgba *lb, float_rgba *bot_avg,
                     int w, int h, float a1, float a2, float a3, int ec)
 {
     float cr,cg,cb,g,g4;
@@ -902,14 +877,14 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
 
     for (j=0;j<h;j++)	//po vrsticah
     {
-        float_rgba *restrict row = &s[j*w];
-        const uint32_t *restrict inr = &inframe[j*w];
+        float_rgba *row = &s[j*w];
+        const uint32_t *inr = &inframe[j*w];
         cr=0.0f;cg=0.0f;cb=0.0f;
         if (ec!=0)
         {	//edge comp (popvprecje prvih)
             for (i=0;i<EDGEAVG;i++)
             {
-                uint32_t px = inr[i];
+                uint32_t px = frei0r_rgba_bits(inr[i]);
                 row[i].r=(float)(px&0xFF);
                 row[i].g=(float)((px>>8)&0xFF);
                 row[i].b=(float)((px>>16)&0xFF);
@@ -922,7 +897,7 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
         else
             for (i=0;i<EDGEAVG;i++)
             {
-                uint32_t px = inr[i];
+                uint32_t px = frei0r_rgba_bits(inr[i]);
                 row[i].r=(float)(px&0xFF);
                 row[i].g=(float)((px>>8)&0xFF);
                 row[i].b=(float)((px>>16)&0xFF);
@@ -954,7 +929,7 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
 
         for (i=EDGEAVG;i<w;i++)	//tja  (s pretvorbo)
         {
-            uint32_t px = inr[i];
+            uint32_t px = frei0r_rgba_bits(inr[i]);
             float ir=(float)(px&0xFF);
             float ig=(float)((px>>8)&0xFF);
             float ib=(float)((px>>16)&0xFF);
@@ -1046,7 +1021,7 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
             bot_avg[j].b = 0.0f;
         }
         for (i = h - EDGEAVG; i < h; i++) {
-            const float_rgba *restrict ri = &s[i * w];
+            const float_rgba *ri = &s[i * w];
             for (j = 0; j < w; j++) {
                 bot_avg[j].r += ri[j].r;
                 bot_avg[j].g += ri[j].g;
@@ -1062,9 +1037,9 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
 
     // Top edge compensation & initialize rows 0, 1, 2
     {
-        float_rgba *restrict r0 = &s[0];
-        float_rgba *restrict r1 = &s[w];
-        float_rgba *restrict r2 = &s[2 * w];
+        float_rgba *r0 = &s[0];
+        float_rgba *r1 = &s[w];
+        float_rgba *r2 = &s[2 * w];
         const float k0 = (a1 + a2 + a3) * g;
         const float k1 = (a2 + a3) * g;
         const float k2 = a3 * g;
@@ -1105,10 +1080,10 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
     // Downward pass (row-major, contiguous)
     for (i = 3; i < h; i++)
     {
-        float_rgba *restrict r0 = &s[i * w];
-        const float_rgba *restrict r1 = &s[(i - 1) * w];
-        const float_rgba *restrict r2 = &s[(i - 2) * w];
-        const float_rgba *restrict r3 = &s[(i - 3) * w];
+        float_rgba *r0 = &s[i * w];
+        const float_rgba *r1 = &s[(i - 1) * w];
+        const float_rgba *r2 = &s[(i - 2) * w];
+        const float_rgba *r3 = &s[(i - 3) * w];
         for (j = 0; j < w; j++)
         {
             r0[j].r = r0[j].r - a1 * r1[j].r - a2 * r2[j].r - a3 * r3[j].r;
@@ -1120,9 +1095,9 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
     // Bottom edge wraparound (L1-resident 259-element tail per column)
     {
         float_rgba tail[259];
-        float_rgba *restrict rh1 = &s[(h - 1) * w];
-        float_rgba *restrict rh2 = &s[(h - 2) * w];
-        float_rgba *restrict rh3 = &s[(h - 3) * w];
+        float_rgba *rh1 = &s[(h - 1) * w];
+        float_rgba *rh2 = &s[(h - 2) * w];
+        float_rgba *rh3 = &s[(h - 3) * w];
         for (j = 0; j < w; j++)
         {
             cr = ec ? bot_avg[j].r : 0.0f;
@@ -1181,12 +1156,12 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
     // Upward pass (row-major, contiguous) + pack RGBA with fused alpha
     for (i = h - 4; i >= 0; i--)
     {
-        float_rgba *restrict r0 = &s[i * w];
-        const float_rgba *restrict r1 = &s[(i + 1) * w];
-        const float_rgba *restrict r2 = &s[(i + 2) * w];
-        const float_rgba *restrict r3 = &s[(i + 3) * w];
-        const uint32_t *restrict inr = &inframe[i * w];
-        uint32_t *restrict outr = &outframe[i * w];
+        float_rgba *r0 = &s[i * w];
+        const float_rgba *r1 = &s[(i + 1) * w];
+        const float_rgba *r2 = &s[(i + 2) * w];
+        const float_rgba *r3 = &s[(i + 3) * w];
+        const uint32_t *inr = &inframe[i * w];
+        uint32_t *outr = &outframe[i * w];
         for (j = 0; j < w; j++)
         {
             float vr = r0[j].r - a1 * r1[j].r - a2 * r2[j].r - a3 * r3[j].r;
@@ -1195,8 +1170,8 @@ static void fibe3_8(const uint32_t* restrict inframe, uint32_t* restrict outfram
             r0[j].r = vr;
             r0[j].g = vg;
             r0[j].b = vb;
-            outr[j] = ((uint32_t)vr & 0xFF) | (((uint32_t)vg & 0xFF) << 8) |
-                      (((uint32_t)vb & 0xFF) << 16) | (inr[j] & 0xFF000000u);
+            outr[j] = frei0r_rgba((uint32_t)vr, (uint32_t)vg, (uint32_t)vb,
+                        ((const uint8_t *)&inr[j])[3]);
         }
     }
 }

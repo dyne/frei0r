@@ -33,6 +33,24 @@ Copyright (C) 2010  Marko Cebokli    http://lea.hamradio.si/~s57uuu
 #include <emmintrin.h>
 #endif
 
+/* Canonical RGBA word assembled from stored bytes, independent of host order.
+ * SIMD below is guarded for the x86 instruction set; its lanes use this order. */
+static inline uint32_t rgba_load(const uint32_t *pixel)
+{
+    const uint8_t *p = (const uint8_t *)pixel;
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static inline void rgba_store(uint32_t *pixel, uint32_t value)
+{
+    uint8_t *p = (uint8_t *)pixel;
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
 typedef struct
 {
 	float r;
@@ -291,7 +309,7 @@ static void sel_rgb_tile(const uint32_t *in, float *aout, int count,
 #endif
 	const float f1 = 1.0f / 256.0f;
 	for (; i < count; i++) {
-		uint32_t px = in[i];
+		uint32_t px = rgba_load(in + i);
 		float r = f1 * (float)(px & 0xFFu);
 		float g = f1 * (float)((px >> 8) & 0xFFu);
 		float b = f1 * (float)((px >> 16) & 0xFFu);
@@ -342,7 +360,7 @@ static void sel_abi_tile(const uint32_t *in, float *aout, int count,
 	}
 #endif
 	for (; i < count; i++) {
-		uint32_t px = in[i];
+		uint32_t px = rgba_load(in + i);
 		float r = f1 * (float)(px & 0xFFu);
 		float g = f1 * (float)((px >> 8) & 0xFFu);
 		float b = f1 * (float)((px >> 16) & 0xFFu);
@@ -369,7 +387,7 @@ static void sel_hci_tile(const uint32_t *in, float *aout, int count,
 {
 	const float f1 = 1.0f / 256.0f;
 	for (int i = 0; i < count; i++) {
-		uint32_t px = in[i];
+		uint32_t px = rgba_load(in + i);
 		float r = f1 * (float)(px & 0xFFu);
 		float g = f1 * (float)((px >> 8) & 0xFFu);
 		float b = f1 * (float)((px >> 16) & 0xFFu);
@@ -722,7 +740,7 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 #endif
 			for (; k < cnt; k++) {
 				uint32_t a2 = (uint32_t)(uint8_t)(a_tile[k] * 255.0);
-				dst[k] = (src[k] & 0x00FFFFFFu) | (a2 << 24);
+				rgba_store(dst + k, (rgba_load(src + k) & 0x00FFFFFFu) | (a2 << 24));
 			}
 			break;
 		}
@@ -740,9 +758,9 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 			}
 #endif
 			for (; k < cnt; k++) {
-				uint32_t a1 = src[k] >> 24;
+				uint32_t a1 = rgba_load(src + k) >> 24;
 				uint32_t a2 = (uint8_t)(a_tile[k] * 255.0);
-				dst[k] = (src[k] & 0x00FFFFFFu) | (((a1 > a2) ? a1 : a2) << 24);
+				rgba_store(dst + k, (rgba_load(src + k) & 0x00FFFFFFu) | (((a1 > a2) ? a1 : a2) << 24));
 			}
 			break;
 		}
@@ -760,9 +778,9 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 			}
 #endif
 			for (; k < cnt; k++) {
-				uint32_t a1 = src[k] >> 24;
+				uint32_t a1 = rgba_load(src + k) >> 24;
 				uint32_t a2 = (uint8_t)(a_tile[k] * 255.0);
-				dst[k] = (src[k] & 0x00FFFFFFu) | (((a1 < a2) ? a1 : a2) << 24);
+				rgba_store(dst + k, (rgba_load(src + k) & 0x00FFFFFFu) | (((a1 < a2) ? a1 : a2) << 24));
 			}
 			break;
 		}
@@ -780,10 +798,10 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 			}
 #endif
 			for (; k < cnt; k++) {
-				uint32_t a1 = src[k] >> 24;
+				uint32_t a1 = rgba_load(src + k) >> 24;
 				uint32_t a2 = (uint8_t)(a_tile[k] * 255.0);
 				uint32_t t = a1 + a2;
-				dst[k] = (src[k] & 0x00FFFFFFu) | (((t <= 255u) ? t : 255u) << 24);
+				rgba_store(dst + k, (rgba_load(src + k) & 0x00FFFFFFu) | (((t <= 255u) ? t : 255u) << 24));
 			}
 			break;
 		}
@@ -801,9 +819,9 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 			}
 #endif
 			for (; k < cnt; k++) {
-				uint32_t a1 = src[k] >> 24;
+				uint32_t a1 = rgba_load(src + k) >> 24;
 				uint32_t a2 = (uint8_t)(a_tile[k] * 255.0);
-				dst[k] = (src[k] & 0x00FFFFFFu) | (((a1 > a2) ? (a1 - a2) : 0u) << 24);
+				rgba_store(dst + k, (rgba_load(src + k) & 0x00FFFFFFu) | (((a1 > a2) ? (a1 - a2) : 0u) << 24));
 			}
 			break;
 		}

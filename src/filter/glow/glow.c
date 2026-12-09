@@ -103,9 +103,9 @@ void f0r_update(f0r_instance_t instance, double time,
 {
 	glow_instance_t* inst = (glow_instance_t*)instance;
 
-	uint8_t* restrict dst = (uint8_t*)outframe;
-	const uint8_t* restrict src = (const uint8_t*)inframe;
-	const uint8_t* restrict blur = (const uint8_t*)inst->blurred;
+	uint8_t* dst = (uint8_t*)outframe;
+	const uint8_t* src = (const uint8_t*)inframe;
+	const uint8_t* blur = (const uint8_t*)inst->blurred;
 
 	int len = inst->w * inst->h * 4;
 

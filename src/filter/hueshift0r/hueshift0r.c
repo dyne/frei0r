@@ -135,6 +135,7 @@ void f0r_update(f0r_instance_t instance, double time,
   assert(instance);
   hueshift0r_instance_t* inst = (hueshift0r_instance_t*)instance;
   unsigned int len = inst->width * inst->height;
+#if defined(__SSE2__)
   unsigned int i = 0;
 
   const float m00 = inst->mat[0][0], m10 = inst->mat[1][0], m20 = inst->mat[2][0], m30 = inst->mat[3][0];
@@ -194,4 +195,10 @@ void f0r_update(f0r_instance_t instance, double time,
     outframe[i] = (uint32_t)CLAMP0255(r) | ((uint32_t)CLAMP0255(g) << 8)
                 | ((uint32_t)CLAMP0255(b) << 16) | (px & 0xFF000000u);
   }
+
+#else
+  /* Preserve the original byte-wise matrix arithmetic on portable targets. */
+  if (outframe != inframe) memcpy(outframe, inframe, len*sizeof(uint32_t));
+  applymatrix((unsigned long*)outframe, inst->mat, len);
+#endif
 }

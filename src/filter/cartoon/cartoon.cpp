@@ -25,15 +25,19 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdint.h>
+#include <vector>
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
 
 #include <frei0r.hpp>
+#include "frei0r/rgba.h"
 
 namespace {
 
 static inline int gm_error(uint32_t c1, uint32_t c2) {
+  c1 = frei0r_rgba_bits(c1);
+  c2 = frei0r_rgba_bits(c2);
   int dr = (int)((c1 >> 16) & 0xFFu) - (int)((c2 >> 16) & 0xFFu);
   int dg = (int)((c1 >> 8) & 0xFFu) - (int)((c2 >> 8) & 0xFFu);
   int db = (int)(c1 & 0xFFu) - (int)(c2 & 0xFFu);
@@ -69,7 +73,7 @@ public:
 
     m_w = (int)width;
     m_h = (int)height;
-    black = 0xFF000000u;
+    black = frei0r_rgba(0, 0, 0, 255);
 
     triplevel = 1 - 1 / (1000 + 1);
     diffspace = 1 / 256.;
@@ -99,6 +103,11 @@ public:
       thresh_i = (int)floor(thresh_d);
     }
 
+    std::vector<uint32_t> saved;
+    if (in == out) {
+      saved.assign(in, in + (size_t)w * h);
+      in = saved.data();
+    }
     const uint32_t blk = black;
 
 #if defined(__SSE2__)
@@ -110,10 +119,10 @@ public:
 #endif
 
     for (int y = d; y < y_end; ++y) {
-      const uint32_t* __restrict__ row_c = in + (size_t)y * w;
-      const uint32_t* __restrict__ row_u = in + (size_t)(y - d) * w;
-      const uint32_t* __restrict__ row_d = in + (size_t)(y + d) * w;
-      uint32_t* __restrict__ out_row = out + (size_t)y * w;
+      const uint32_t* row_c = in + (size_t)y * w;
+      const uint32_t* row_u = in + (size_t)(y - d) * w;
+      const uint32_t* row_d = in + (size_t)(y + d) * w;
+      uint32_t* out_row = out + (size_t)y * w;
 
       int x = d;
 #if defined(__SSE2__)
@@ -148,7 +157,7 @@ public:
             gm_error(row_u[x + d], row_d[x - d]) > thresh_i) {
           out_row[x] = blk;
         } else {
-          out_row[x] = row_c[x] & 0xFFE0E0E0u;
+          out_row[x] = row_c[x] & frei0r_rgba(0xe0, 0xe0, 0xe0, 255);
         }
       }
     }

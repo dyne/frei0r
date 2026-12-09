@@ -31,20 +31,14 @@ Copyright (C) 2010  Marko Cebokli    http://lea.hamradio.si/~s57uuu
 
 //#include <stdio.h>
 #include <frei0r.h>
+#include "frei0r/rgba.h"
 #include <stdlib.h>
 //#include <math.h>
 #include <assert.h>
 #include <string.h>
 
-#define MIN_MATRIX_SIZE 3
-#define MAX_MATRIX_SIZE 63
-
-typedef struct FilterParam {
-    int msizeX, msizeY;
-    double amount;
-    uint32_t *SC[MAX_MATRIX_SIZE-1];
-} FilterParam;
-
+/* The public normalized size maps to kernel widths 3 through 11. */
+#define MAX_MATRIX_SIZE 11
 
 //----------------------------------------
 //struktura za instanco efekta
@@ -53,13 +47,12 @@ typedef struct
     int h;
     int w;
 
-    FilterParam fp;
-    int size, ac;
+    double amount;
+    int size;
+    uint8_t *planes;
+    uint32_t *rows;
     unsigned char *row_in[3];   /* L1-resident single-row planar input (R, G, B) */
     uint32_t *hbuf[3][5];       /* Ring buffer of horizontally blurred rows for 3x3 / 5x5 */
-    uint32_t *hrow;             /* Scratch horizontal blur row for general sizes */
-    uint32_t *sc_rgb[3][MAX_MATRIX_SIZE-1]; /* Per-channel vertical FSM state rows */
-    unsigned char *row_out[3];  /* Single-row planar output (R, G, B) */
 } inst;
 
 static inline uint8_t clamp_u8(int32_t v)
@@ -67,19 +60,19 @@ static inline uint8_t clamp_u8(int32_t v)
     return (uint8_t)(v > 255 ? 255 : (v < 0 ? 0 : v));
 }
 
-static inline void unpack_row_rgb(const uint32_t *restrict in_row,
-                                  uint8_t *restrict r, uint8_t *restrict g, uint8_t *restrict b,
+static inline void unpack_row_rgb(const uint32_t *in_row,
+                                  uint8_t *r, uint8_t *g, uint8_t *b,
                                   int w)
 {
     for (int x = 0; x < w; x++) {
-        uint32_t px = in_row[x];
+        uint32_t px = frei0r_rgba_bits(in_row[x]);
         r[x] = (uint8_t)(px & 0xFFu);
         g[x] = (uint8_t)((px >> 8) & 0xFFu);
         b[x] = (uint8_t)((px >> 16) & 0xFFu);
     }
 }
 
-static inline void hblur_3(const uint8_t *restrict src, uint32_t *restrict dst, int w)
+static inline void hblur_3(const uint8_t *src, uint32_t *dst, int w)
 {
     if (w == 1) {
         dst[0] = (uint32_t)src[0] * 4u;
@@ -92,7 +85,7 @@ static inline void hblur_3(const uint8_t *restrict src, uint32_t *restrict dst, 
     dst[w - 1] = (uint32_t)src[w - 2] + (uint32_t)src[w - 1] * 3u;
 }
 
-static inline void hblur_5(const uint8_t *restrict src, uint32_t *restrict dst, int w)
+static inline void hblur_5(const uint8_t *src, uint32_t *dst, int w)
 {
     if (w < 5) {
         for (int x = 0; x < w; x++) {
@@ -113,15 +106,15 @@ static inline void hblur_5(const uint8_t *restrict src, uint32_t *restrict dst, 
     dst[w - 1] = (uint32_t)src[w - 3] + 4u * src[w - 2] + 11u * src[w - 1];
 }
 
-static void unsharp_3x3_rgba(const uint32_t *restrict inframe, uint32_t *restrict outframe, inst *in)
+static void unsharp_3x3_rgba(const uint32_t *inframe, uint32_t *outframe, inst *in)
 {
     const int w = in->w;
     const int h = in->h;
-    const int32_t amount = (int32_t)(in->fp.amount * 65536.0);
+    const int32_t amount = (int32_t)(in->amount * 65536.0);
 
-    uint8_t *restrict ri = in->row_in[0];
-    uint8_t *restrict gi = in->row_in[1];
-    uint8_t *restrict bi = in->row_in[2];
+    uint8_t *ri = in->row_in[0];
+    uint8_t *gi = in->row_in[1];
+    uint8_t *bi = in->row_in[2];
 
     /* Precompute row 0 horizontal blur */
     unpack_row_rgb(inframe, ri, gi, bi, w);
@@ -147,21 +140,21 @@ static void unsharp_3x3_rgba(const uint32_t *restrict inframe, uint32_t *restric
             next_slot = cur_slot;
         }
 
-        const uint32_t *restrict r0 = in->hbuf[0][prev_slot];
-        const uint32_t *restrict r1 = in->hbuf[0][cur_slot];
-        const uint32_t *restrict r2 = in->hbuf[0][next_slot];
-        const uint32_t *restrict g0 = in->hbuf[1][prev_slot];
-        const uint32_t *restrict g1 = in->hbuf[1][cur_slot];
-        const uint32_t *restrict g2 = in->hbuf[1][next_slot];
-        const uint32_t *restrict b0 = in->hbuf[2][prev_slot];
-        const uint32_t *restrict b1 = in->hbuf[2][cur_slot];
-        const uint32_t *restrict b2 = in->hbuf[2][next_slot];
+        const uint32_t *r0 = in->hbuf[0][prev_slot];
+        const uint32_t *r1 = in->hbuf[0][cur_slot];
+        const uint32_t *r2 = in->hbuf[0][next_slot];
+        const uint32_t *g0 = in->hbuf[1][prev_slot];
+        const uint32_t *g1 = in->hbuf[1][cur_slot];
+        const uint32_t *g2 = in->hbuf[1][next_slot];
+        const uint32_t *b0 = in->hbuf[2][prev_slot];
+        const uint32_t *b1 = in->hbuf[2][cur_slot];
+        const uint32_t *b2 = in->hbuf[2][next_slot];
 
-        const uint32_t *restrict in_row = &inframe[(size_t)y * w];
-        uint32_t *restrict out_row = &outframe[(size_t)y * w];
+        const uint32_t *in_row = &inframe[(size_t)y * w];
+        uint32_t *out_row = &outframe[(size_t)y * w];
 
         for (int x = 0; x < w; x++) {
-            uint32_t px = in_row[x];
+            uint32_t px = frei0r_rgba_bits(in_row[x]);
             int32_t or_ = (int32_t)(px & 0xFFu);
             int32_t og_ = (int32_t)((px >> 8) & 0xFFu);
             int32_t ob_ = (int32_t)((px >> 16) & 0xFFu);
@@ -174,23 +167,20 @@ static void unsharp_3x3_rgba(const uint32_t *restrict inframe, uint32_t *restric
             int32_t ng = og_ + (((og_ - bg) * amount) >> 16);
             int32_t nb = ob_ + (((ob_ - bb) * amount) >> 16);
 
-            out_row[x] = (uint32_t)clamp_u8(nr)
-                       | ((uint32_t)clamp_u8(ng) << 8)
-                       | ((uint32_t)clamp_u8(nb) << 16)
-                       | (px & 0xFF000000u);
+            out_row[x] = frei0r_rgba(clamp_u8(nr), clamp_u8(ng), clamp_u8(nb), px >> 24);
         }
     }
 }
 
-static void unsharp_5x5_rgba(const uint32_t *restrict inframe, uint32_t *restrict outframe, inst *in)
+static void unsharp_5x5_rgba(const uint32_t *inframe, uint32_t *outframe, inst *in)
 {
     const int w = in->w;
     const int h = in->h;
-    const int32_t amount = (int32_t)(in->fp.amount * 65536.0);
+    const int32_t amount = (int32_t)(in->amount * 65536.0);
 
-    uint8_t *restrict ri = in->row_in[0];
-    uint8_t *restrict gi = in->row_in[1];
-    uint8_t *restrict bi = in->row_in[2];
+    uint8_t *ri = in->row_in[0];
+    uint8_t *gi = in->row_in[1];
+    uint8_t *bi = in->row_in[2];
 
     /* Precompute rows 0 and 1 */
     unpack_row_rgb(inframe, ri, gi, bi, w);
@@ -236,29 +226,29 @@ static void unsharp_5x5_rgba(const uint32_t *restrict inframe, uint32_t *restric
             if (y + 1 >= h) s3 = last_slot;
         }
 
-        const uint32_t *restrict r0 = in->hbuf[0][s0];
-        const uint32_t *restrict r1 = in->hbuf[0][s1];
-        const uint32_t *restrict r2 = in->hbuf[0][s2];
-        const uint32_t *restrict r3 = in->hbuf[0][s3];
-        const uint32_t *restrict r4 = in->hbuf[0][s4];
+        const uint32_t *r0 = in->hbuf[0][s0];
+        const uint32_t *r1 = in->hbuf[0][s1];
+        const uint32_t *r2 = in->hbuf[0][s2];
+        const uint32_t *r3 = in->hbuf[0][s3];
+        const uint32_t *r4 = in->hbuf[0][s4];
 
-        const uint32_t *restrict g0 = in->hbuf[1][s0];
-        const uint32_t *restrict g1 = in->hbuf[1][s1];
-        const uint32_t *restrict g2 = in->hbuf[1][s2];
-        const uint32_t *restrict g3 = in->hbuf[1][s3];
-        const uint32_t *restrict g4 = in->hbuf[1][s4];
+        const uint32_t *g0 = in->hbuf[1][s0];
+        const uint32_t *g1 = in->hbuf[1][s1];
+        const uint32_t *g2 = in->hbuf[1][s2];
+        const uint32_t *g3 = in->hbuf[1][s3];
+        const uint32_t *g4 = in->hbuf[1][s4];
 
-        const uint32_t *restrict b0 = in->hbuf[2][s0];
-        const uint32_t *restrict b1 = in->hbuf[2][s1];
-        const uint32_t *restrict b2 = in->hbuf[2][s2];
-        const uint32_t *restrict b3 = in->hbuf[2][s3];
-        const uint32_t *restrict b4 = in->hbuf[2][s4];
+        const uint32_t *b0 = in->hbuf[2][s0];
+        const uint32_t *b1 = in->hbuf[2][s1];
+        const uint32_t *b2 = in->hbuf[2][s2];
+        const uint32_t *b3 = in->hbuf[2][s3];
+        const uint32_t *b4 = in->hbuf[2][s4];
 
-        const uint32_t *restrict in_row = &inframe[(size_t)y * w];
-        uint32_t *restrict out_row = &outframe[(size_t)y * w];
+        const uint32_t *in_row = &inframe[(size_t)y * w];
+        uint32_t *out_row = &outframe[(size_t)y * w];
 
         for (int x = 0; x < w; x++) {
-            uint32_t px = in_row[x];
+            uint32_t px = frei0r_rgba_bits(in_row[x]);
             int32_t or_ = (int32_t)(px & 0xFFu);
             int32_t og_ = (int32_t)((px >> 8) & 0xFFu);
             int32_t ob_ = (int32_t)((px >> 16) & 0xFFu);
@@ -271,92 +261,64 @@ static void unsharp_5x5_rgba(const uint32_t *restrict inframe, uint32_t *restric
             int32_t ng = og_ + (((og_ - bg) * amount) >> 16);
             int32_t nb = ob_ + (((ob_ - bb) * amount) >> 16);
 
-            out_row[x] = (uint32_t)clamp_u8(nr)
-                       | ((uint32_t)clamp_u8(ng) << 8)
-                       | ((uint32_t)clamp_u8(nb) << 16)
-                       | (px & 0xFF000000u);
+            out_row[x] = frei0r_rgba(clamp_u8(nr), clamp_u8(ng), clamp_u8(nb), px >> 24);
         }
     }
 }
 
-/* General Waltz & Miller FSM unsharp for larger matrix sizes (7x7..11x11), streaming row-by-row */
-static void unsharp_general_rgba(const uint32_t *restrict inframe, uint32_t *restrict outframe, inst *in)
+/* Upstream MPlayer unsharp recurrence (Waltz & Miller), one plane at a
+ * time. Clamp each input coordinate before evaluating the two cascades. */
+static void unsharp_general_rgba(const uint32_t *inframe, uint32_t *outframe, inst *in)
 {
-    const int width = in->w;
-    const int height = in->h;
-    const int stepsX = in->fp.msizeX / 2;
-    const int stepsY = in->fp.msizeY / 2;
-    const int scalebits = (stepsX + stepsY) * 2;
+    const int width = in->w, height = in->h;
+    const size_t pixels = (size_t)width * height;
+    const uint8_t *input = (const uint8_t *)inframe;
+    uint8_t *output = (uint8_t *)outframe;
+    const int steps = in->size / 2;
+    const int scalebits = 4 * steps;
     const uint32_t halfscale = 1u << (scalebits - 1);
-    const int32_t amount = (int32_t)(in->fp.amount * 65536.0);
-    uint32_t *restrict hrow = in->hrow;
+    const int amount = (int)(in->amount * 65536.0);
+    const size_t stride = width + 2 * steps;
+    uint8_t *src = in->planes, *dst = src + pixels;
+    uint32_t *state[MAX_MATRIX_SIZE - 1];
+    for (int z = 0; z < 2 * steps; ++z)
+        state[z] = in->rows + z * stride;
 
-    for (int c = 0; c < 3; c++) {
-        for (int z = 0; z < 2 * stepsY; z++) {
-            memset(in->sc_rgb[c][z], 0, (size_t)width * sizeof(uint32_t));
+    for (int c = 0; c < 3; ++c) {
+        for (size_t i = 0; i < pixels; ++i)
+            src[i] = input[4*i+c];
+        memset(in->rows, 0, 2 * steps * stride * sizeof(*in->rows));
+        for (int y = -steps; y < height+steps; ++y) {
+            const int src_y = y < 0 ? 0 : (y < height ? y : height-1);
+            const uint8_t *row = src + (size_t)src_y * width;
+            uint32_t horizontal[MAX_MATRIX_SIZE - 1] = {0};
+            for (int x = -steps; x < width+steps; ++x) {
+                uint32_t sum = row[x < 0 ? 0 : (x < width ? x : width-1)];
+                for (int z = 0; z < 2*steps; z += 2) {
+                    uint32_t a = horizontal[z] + sum;
+                    horizontal[z] = sum;
+                    sum = horizontal[z+1] + a;
+                    horizontal[z+1] = a;
+                }
+                for (int z = 0; z < 2*steps; z += 2) {
+                    uint32_t a = state[z][x+steps] + sum;
+                    state[z][x+steps] = sum;
+                    sum = state[z+1][x+steps] + a;
+                    state[z+1][x+steps] = a;
+                }
+                if (x >= steps && y >= steps) {
+                    size_t i = (size_t)(y-steps) * width + x-steps;
+                    int blurred = (int)((sum + halfscale) >> scalebits);
+                    dst[i] = clamp_u8(src[i] + (((src[i]-blurred) * amount) >> 16));
+                }
+            }
         }
+        for (size_t i = 0; i < pixels; ++i)
+            output[4*i+c] = dst[i];
     }
-
-    for (int y = -stepsY; y < height + stepsY; y++) {
-        int src_y = y < 0 ? 0 : (y >= height ? height - 1 : y);
-        unpack_row_rgb(&inframe[(size_t)src_y * width], in->row_in[0], in->row_in[1], in->row_in[2], width);
-
-        for (int c = 0; c < 3; c++) {
-            const uint8_t *restrict src2 = in->row_in[c];
-            uint32_t SR[MAX_MATRIX_SIZE - 1];
-            memset(SR, 0, sizeof(SR[0]) * (size_t)(2 * stepsX));
-
-            for (int x = -stepsX; x < width + stepsX; x++) {
-                uint32_t Tmp1 = x <= 0 ? src2[0] : (x >= width ? src2[width - 1] : src2[x]);
-                for (int z = 0; z < stepsX * 2; z += 2) {
-                    uint32_t Tmp2 = SR[z + 0] + Tmp1; SR[z + 0] = Tmp1;
-                    Tmp1 = SR[z + 1] + Tmp2; SR[z + 1] = Tmp2;
-                }
-                if (x >= stepsX) {
-                    hrow[x - stepsX] = Tmp1;
-                }
-            }
-
-            uint32_t **SC = in->sc_rgb[c];
-            if (y >= stepsY) {
-                const int out_y = y - stepsY;
-                const uint32_t *restrict orig_row = &inframe[(size_t)out_y * width];
-                uint8_t *restrict dst_c = in->row_out[c];
-                const int shift = c * 8;
-                for (int x = 0; x < width; x++) {
-                    uint32_t Tmp1 = hrow[x];
-                    for (int z = 0; z < stepsY * 2; z += 2) {
-                        uint32_t Tmp2 = SC[z + 0][x] + Tmp1; SC[z + 0][x] = Tmp1;
-                        Tmp1 = SC[z + 1][x] + Tmp2; SC[z + 1][x] = Tmp2;
-                    }
-                    int32_t orig = (int32_t)((orig_row[x] >> shift) & 0xFFu);
-                    int32_t res = orig + (((orig - (int32_t)((Tmp1 + halfscale) >> scalebits)) * amount) >> 16);
-                    dst_c[x] = clamp_u8(res);
-                }
-            } else {
-                for (int x = 0; x < width; x++) {
-                    uint32_t Tmp1 = hrow[x];
-                    for (int z = 0; z < stepsY * 2; z += 2) {
-                        uint32_t Tmp2 = SC[z + 0][x] + Tmp1; SC[z + 0][x] = Tmp1;
-                        Tmp1 = SC[z + 1][x] + Tmp2; SC[z + 1][x] = Tmp2;
-                    }
-                }
-            }
-        }
-
-        if (y >= stepsY) {
-            const int out_y = y - stepsY;
-            const uint32_t *restrict orig_row = &inframe[(size_t)out_y * width];
-            uint32_t *restrict out_row = &outframe[(size_t)out_y * width];
-            const uint8_t *restrict ro = in->row_out[0];
-            const uint8_t *restrict go = in->row_out[1];
-            const uint8_t *restrict bo = in->row_out[2];
-            for (int x = 0; x < width; x++) {
-                out_row[x] = (uint32_t)ro[x] | ((uint32_t)go[x] << 8) | ((uint32_t)bo[x] << 16)
-                           | (orig_row[x] & 0xFF000000u);
-            }
-        }
-    }
+    if (outframe != inframe)
+        for (size_t i = 0; i < pixels; ++i)
+            output[4*i+3] = input[4*i+3];
 }
 
 //-----------------------------------------------------
@@ -423,99 +385,49 @@ switch(param_index)
 //----------------------------------------------
 f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 {
-inst *in;
-int c, z;
-
-in=calloc(1,sizeof(inst));
-in->w=width;
-in->h=height;
-
-for (c = 0; c < 3; c++) {
-    in->row_in[c] = calloc(width, sizeof(unsigned char));
-    in->row_out[c] = calloc(width, sizeof(unsigned char));
-    for (z = 0; z < 5; z++) {
-        in->hbuf[c][z] = calloc(width, sizeof(uint32_t));
+    inst *in = calloc(1, sizeof(*in));
+    if (!in) return NULL;
+    in->w = width;
+    in->h = height;
+    in->size = 3;
+    /* The small kernels reuse the planar workspace as three input rows and
+     * the state workspace as three five-row rings. */
+    size_t state_cells = (size_t)(MAX_MATRIX_SIZE - 1) * (width + MAX_MATRIX_SIZE - 1);
+    size_t ring_cells = (size_t)3 * 5 * width;
+    in->planes = malloc((size_t)2 * width * height);
+    in->rows = malloc((state_cells > ring_cells ? state_cells : ring_cells) * sizeof(*in->rows));
+    if (!in->planes || !in->rows) {
+        free(in->planes);
+        free(in->rows);
+        free(in);
+        return NULL;
     }
-}
-in->hrow = calloc(width, sizeof(uint32_t));
-
-//defaults
-in->fp.amount=0.0;
-in->size=3;
-in->fp.msizeX=3;
-in->fp.msizeY=3;
-in->ac=0;
-
-memset(in->sc_rgb, 0, sizeof(in->sc_rgb));
-for (c = 0; c < 3; c++) {
-    for (z = 0; z < in->fp.msizeY; z++) {
-        in->sc_rgb[c][z] = calloc(width, sizeof(uint32_t));
+    for (int c = 0; c < 3; ++c) {
+        in->row_in[c] = in->planes + c * width;
+        for (int i = 0; i < 5; ++i)
+            in->hbuf[c][i] = in->rows + (c*5+i) * width;
     }
+    return (f0r_instance_t)in;
 }
-
-return (f0r_instance_t)in;
-}
-
 //---------------------------------------------------
 void f0r_destruct(f0r_instance_t instance)
 {
-inst *in;
-int c, i;
-
-in=(inst*)instance;
-
-for (c = 0; c < 3; c++) {
-    free(in->row_in[c]);
-    free(in->row_out[c]);
-    for (i = 0; i < 5; i++) free(in->hbuf[c][i]);
-    for (i = 0; i < in->fp.msizeY; i++) free(in->sc_rgb[c][i]);
-}
-free(in->hrow);
-
-free(instance);
+    inst *in = (inst *)instance;
+    free(in->planes);
+    free(in->rows);
+    free(in);
 }
 
 //-----------------------------------------------------
 void f0r_set_param_value(f0r_instance_t instance, f0r_param_t parm, int param_index)
 {
-inst *p;
-double tmpf;
-int tmpi,chg,c,z;
-
-p=(inst*)instance;
-
-chg=0;
-switch(param_index)
-	{
-	case 0:
-                tmpf=map_value_forward(*((double*)parm), -1.5, 3.5); 
-		if (tmpf!=p->fp.amount) chg=1;
-		p->fp.amount=tmpf;
-		break;
-	case 1:
-		tmpi=map_value_forward(*((double*)parm), 3.0, 11.0);
-		if (p->size != tmpi) chg=1;
-		p->size=tmpi;
-		break;
-	}
-
-if (chg==0) return;
-
-if (p->fp.msizeY != p->size) {
-    for (c = 0; c < 3; c++) {
-        for (z = 0; z < p->fp.msizeY; z++) {
-            free(p->sc_rgb[c][z]);
-            p->sc_rgb[c][z] = NULL;
-        }
+    inst *p = (inst *)instance;
+    double value = *(double *)parm;
+    if (param_index == 0) {
+        p->amount = map_value_forward(value, -1.5, 3.5);
+    } else if (param_index == 1 && value >= 0.0 && value <= 1.0) {
+        p->size = (int)map_value_forward(value, 3.0, MAX_MATRIX_SIZE);
     }
-    p->fp.msizeX = p->size;
-    p->fp.msizeY = p->size;
-    for (c = 0; c < 3; c++) {
-        for (z = 0; z < p->fp.msizeY; z++) {
-            p->sc_rgb[c][z] = calloc(p->w, sizeof(uint32_t));
-        }
-    }
-}
 }
 
 //--------------------------------------------------
@@ -528,7 +440,7 @@ p=(inst*)instance;
 switch(param_index)
 	{
 	case 0:
-                *((double*)param)=map_value_backward(p->fp.amount, -1.5, 3.5);
+                *((double*)param)=map_value_backward(p->amount, -1.5, 3.5);
 		break;
 	case 1:
                 *((double*)param)=map_value_backward(p->size, 3.0, 11.0);
@@ -545,17 +457,17 @@ assert(instance);
 (void)time;
 in=(inst*)instance;
 
-if (!in->fp.amount) {
+if (!in->amount) {
     if (outframe != inframe) {
         memcpy(outframe, inframe, (size_t)in->w * in->h * sizeof(uint32_t));
     }
     return;
 }
 
-int steps = in->fp.msizeX / 2;
-if (steps == 1 && in->fp.msizeY / 2 == 1) {
+int steps = in->size / 2;
+if (steps == 1) {
     unsharp_3x3_rgba(inframe, outframe, in);
-} else if (steps == 2 && in->fp.msizeY / 2 == 2) {
+} else if (steps == 2) {
     unsharp_5x5_rgba(inframe, outframe, in);
 } else {
     unsharp_general_rgba(inframe, outframe, in);

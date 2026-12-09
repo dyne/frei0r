@@ -21,11 +21,7 @@
 #include "frei0r.hpp"
 #include "frei0r/math.h"
 
-#include <cstring>
-
-#if defined(__SSE2__)
-#include <emmintrin.h>
-#endif
+#include "../mixer_sse2.h"
 
 #define NBYTES 4
 #define ALPHA 3
@@ -65,25 +61,16 @@ public:
       return;
     }
 
-    const uint8_t* __restrict__ src1 = reinterpret_cast<const uint8_t*>(in1);
-    const uint8_t* __restrict__ src2 = reinterpret_cast<const uint8_t*>(in2);
-    uint8_t* __restrict__ dst = reinterpret_cast<uint8_t*>(out);
+    const uint8_t* src1 = reinterpret_cast<const uint8_t*>(in1);
+    const uint8_t* src2 = reinterpret_cast<const uint8_t*>(in2);
+    uint8_t* dst = reinterpret_cast<uint8_t*>(out);
     const uint8_t bf = static_cast<uint8_t>(255 * blend_factor);
     const uint8_t one_minus_bf = static_cast<uint8_t>(255 - bf);
     const size_t total_bytes = static_cast<size_t>(w) * NBYTES;
 
-    if (bf == 0) {
-      std::memcpy(dst, src1, total_bytes);
-      return;
-    }
-    if (bf == 255) {
-      std::memcpy(dst, src2, total_bytes);
-      return;
-    }
-
     size_t i = 0;
 
-#if defined(__SSE2__)
+#ifdef FREI0R_MIXER_SSE2
     const __m128i zero = _mm_setzero_si128();
     const __m128i v_bf = _mm_set1_epi16(bf);
     const __m128i v_ombf = _mm_set1_epi16(one_minus_bf);

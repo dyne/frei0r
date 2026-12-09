@@ -20,43 +20,7 @@
 #include "frei0r.hpp"
 #include "frei0r/math.h"
 
-#include <algorithm>
-
-#if defined(__SSE2__)
-#include <emmintrin.h>
-#endif
-
-namespace {
-
-struct Recip26Table {
-  uint32_t recip[256];
-  Recip26Table() {
-    recip[0] = 0;
-    /* Exact 26-bit reciprocal for floor(num / d) for num <= 130050, d in [1, 255]. */
-    for (uint32_t d = 1; d < 256; ++d) {
-      recip[d] = ((1u << 26) + d - 1u) / d;
-    }
-  }
-};
-
-static const Recip26Table kRecip26;
-
-#if defined(__SSE2__)
-static inline __m128i sse2_int_mult_epu16(__m128i a, __m128i b) {
-  const __m128i c80 = _mm_set1_epi16(0x80);
-  const __m128i t = _mm_add_epi16(_mm_mullo_epi16(a, b), c80);
-  return _mm_srli_epi16(_mm_add_epi16(t, _mm_srli_epi16(t, 8)), 8);
-}
-
-static inline __m128i sse2_scale_pixel_26(__m128i n32, uint32_t r) {
-  const __m128i vr = _mm_set1_epi32(static_cast<int>(r));
-  const __m128i rb = _mm_srli_epi64(_mm_mul_epu32(n32, vr), 26);
-  const __m128i ga = _mm_srli_epi64(_mm_mul_epu32(_mm_srli_epi64(n32, 32), vr), 26);
-  return _mm_or_si128(rb, _mm_slli_epi64(ga, 32));
-}
-#endif
-
-} // namespace
+#include "../porter_duff.hpp"
 
 class alphaxor : public frei0r::mixer2
 {
@@ -70,14 +34,15 @@ public:
               const uint32_t* in1,
               const uint32_t* in2)
   {
-    uint32_t* __restrict__ out32 = out;
-    const uint8_t* __restrict__ src1 = reinterpret_cast<const uint8_t*>(in1);
-    const uint8_t* __restrict__ src2 = reinterpret_cast<const uint8_t*>(in2);
-    const uint32_t* __restrict__ recip = kRecip26.recip;
+#ifdef FREI0R_MIXER_SSE2
+    const uint8_t* src1 = reinterpret_cast<const uint8_t*>(in1);
+    const uint8_t* src2 = reinterpret_cast<const uint8_t*>(in2);
+#endif
+    const uint32_t* recip = reciprocal_table<26>();
     const unsigned int n = size;
     unsigned int i = 0;
 
-#if defined(__SSE2__)
+#ifdef FREI0R_MIXER_SSE2
     const __m128i zero = _mm_setzero_si128();
     const __m128i c255 = _mm_set1_epi16(255);
     const __m128i alpha_mask = _mm_set1_epi32(static_cast<int>(0xFF000000u));
@@ -146,48 +111,34 @@ public:
       const __m128i n2 = _mm_add_epi32(_mm_unpacklo_epi16(pw1_hi, zero), _mm_unpacklo_epi16(pw2_hi, zero));
       const __m128i n3 = _mm_add_epi32(_mm_unpackhi_epi16(pw1_hi, zero), _mm_unpackhi_epi16(pw2_hi, zero));
 
-      const __m128i q0 = sse2_scale_pixel_26(n0, r0);
-      const __m128i q1 = sse2_scale_pixel_26(n1, r1);
-      const __m128i q2 = sse2_scale_pixel_26(n2, r2);
-      const __m128i q3 = sse2_scale_pixel_26(n3, r3);
+      const __m128i q0 = sse2_scale_pixel<26>(n0, r0);
+      const __m128i q1 = sse2_scale_pixel<26>(n1, r1);
+      const __m128i q2 = sse2_scale_pixel<26>(n2, r2);
+      const __m128i q3 = sse2_scale_pixel<26>(n3, r3);
 
       const __m128i rgb = _mm_packus_epi16(_mm_packs_epi32(q0, q1), _mm_packs_epi32(q2, q3));
       const __m128i ad_vec = _mm_set_epi32(
           static_cast<int>(ad3 << 24), static_cast<int>(ad2 << 24),
           static_cast<int>(ad1 << 24), static_cast<int>(ad0 << 24));
       const __m128i res = _mm_or_si128(_mm_andnot_si128(alpha_mask, rgb), ad_vec);
-      _mm_storeu_si128(reinterpret_cast<__m128i*>(out32 + i), res);
+      _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i), res);
     }
 #endif
 
-    for (; i < n; ++i)
-    {
-      uint32_t tmp1, tmp2;
-      const uint8_t alpha_src1 = src1[i * 4 + 3];
-      const uint8_t alpha_src2 = src2[i * 4 + 3];
-      const uint8_t w1 = 0xff ^ alpha_src2;
-      const uint8_t w2 = 0xff ^ alpha_src1;
-
-      const uint8_t alpha_dst = static_cast<uint8_t>(
-          INT_MULT(alpha_src1, w1, tmp1) + INT_MULT(alpha_src2, w2, tmp2));
-      const uint64_t r = recip[alpha_dst];
-
-      const uint32_t n0 = INT_MULT(src1[i * 4 + 0], alpha_src1, tmp1) * w1
-                        + INT_MULT(src2[i * 4 + 0], alpha_src2, tmp2) * w2;
-      uint32_t c0 = static_cast<uint32_t>((n0 * r) >> 26);
-      if (c0 > 255u) c0 = 255u;
-
-      const uint32_t n1 = INT_MULT(src1[i * 4 + 1], alpha_src1, tmp1) * w1
-                        + INT_MULT(src2[i * 4 + 1], alpha_src2, tmp2) * w2;
-      uint32_t c1 = static_cast<uint32_t>((n1 * r) >> 26);
-      if (c1 > 255u) c1 = 255u;
-
-      const uint32_t n2 = INT_MULT(src1[i * 4 + 2], alpha_src1, tmp1) * w1
-                        + INT_MULT(src2[i * 4 + 2], alpha_src2, tmp2) * w2;
-      uint32_t c2 = static_cast<uint32_t>((n2 * r) >> 26);
-      if (c2 > 255u) c2 = 255u;
-
-      out32[i] = c0 | (c1 << 8) | (c2 << 16) | (static_cast<uint32_t>(alpha_dst) << 24);
+    for (; i < n; ++i) {
+      const auto* src1 = reinterpret_cast<const uint8_t*>(in1 + i);
+      const auto* src2 = reinterpret_cast<const uint8_t*>(in2 + i);
+      auto* dst = reinterpret_cast<uint8_t*>(out + i);
+      const unsigned int a = src1[3], b = src2[3];
+      unsigned int t1, t2;
+      const uint8_t alpha = INT_MULT(a, 255 - b, t1) + INT_MULT(b, 255 - a, t2);
+      const uint64_t scale = recip[alpha];
+      for (int k = 0; k < 3; ++k) {
+        const unsigned int sum = INT_MULT(src1[k], a, t1) * (255 - b)
+                               + INT_MULT(src2[k], b, t2) * (255 - a);
+        dst[k] = std::min<uint64_t>((sum * scale) >> 26, 255);
+      }
+      dst[3] = alpha;
     }
   }
   

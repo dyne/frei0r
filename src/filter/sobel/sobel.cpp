@@ -21,6 +21,7 @@
 #include "frei0r/math.h"
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -46,6 +47,12 @@ public:
                       const uint32_t* in)
   {
     if (width == 0 || height == 0) return;
+
+    std::vector<uint32_t> saved;
+    if (in == out) {
+      saved.assign(in, in + (size_t)width * height);
+      in = saved.data();
+    }
 
     if (width < 3 || height < 3) {
       memcpy(out, in, (size_t)width * height * sizeof(uint32_t));

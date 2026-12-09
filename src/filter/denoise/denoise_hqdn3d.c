@@ -35,6 +35,13 @@ Copyright (C) 2010  Marko Cebokli    http://lea.hamradio.si/~s57uuu
 #include <math.h>
 #include <assert.h>
 #include <inttypes.h>
+#include <frei0r/rgba.h>
+
+/* Convert canonical arithmetic lanes back to the stored RGBA byte order. */
+static inline uint32_t rgba_word(uint32_t bits)
+{
+    return frei0r_rgba(bits, bits >> 8, bits >> 16, bits >> 24);
+}
 
 #define MIN_MATRIX_SIZE 3
 #define MAX_MATRIX_SIZE 63
@@ -80,7 +87,7 @@ static void deNoiseTemporalRGB(
     size_t n = (size_t)W * H;
     size_t i;
     for (i = 0; i < n; i++) {
-        uint32_t px = inframe[i];
+        uint32_t px = frei0r_rgba_bits(inframe[i]);
         unsigned short *fa = FrameAnt + i * 3;
 
         unsigned int dstR = LowPassMul((unsigned int)fa[0] << 8, (px & 0xFFu) << 16, Temporal);
@@ -91,10 +98,10 @@ static void deNoiseTemporalRGB(
         fa[1] = (unsigned short)((dstG + 0x1000007Fu) >> 8);
         fa[2] = (unsigned short)((dstB + 0x1000007Fu) >> 8);
 
-        outframe[i] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+        outframe[i] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                     | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                     | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                    | (px & 0xFF000000u);
+                    | (px & 0xFF000000u));
     }
 }
 
@@ -110,26 +117,26 @@ static void deNoiseSpacialRGB(
 
     /* First pixel has no left nor top neighbor. */
     {
-        uint32_t px = inframe[0];
+        uint32_t px = frei0r_rgba_bits(inframe[0]);
         LineAnt[0] = antR = (px & 0xFFu) << 16;
         LineAnt[1] = antG = ((px >> 8) & 0xFFu) << 16;
         LineAnt[2] = antB = ((px >> 16) & 0xFFu) << 16;
-        outframe[0] = (((antR + 0x10007FFFu) >> 16) & 0xFFu)
+        outframe[0] = rgba_word((((antR + 0x10007FFFu) >> 16) & 0xFFu)
                     | ((((antG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                     | ((((antB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                    | (px & 0xFF000000u);
+                    | (px & 0xFF000000u));
     }
 
     /* First line has no top neighbor, only left. */
     for (X = 1; X < W; X++) {
-        uint32_t px = inframe[X];
+        uint32_t px = frei0r_rgba_bits(inframe[X]);
         unsigned int dstR = LineAnt[X * 3 + 0] = LowPassMul(antR, (px & 0xFFu) << 16, Horizontal);
         unsigned int dstG = LineAnt[X * 3 + 1] = LowPassMul(antG, ((px >> 8) & 0xFFu) << 16, Horizontal);
         unsigned int dstB = LineAnt[X * 3 + 2] = LowPassMul(antB, ((px >> 16) & 0xFFu) << 16, Horizontal);
-        outframe[X] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+        outframe[X] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                     | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                     | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                    | (px & 0xFF000000u);
+                    | (px & 0xFF000000u));
     }
 
     for (Y = 1; Y < H; Y++) {
@@ -138,21 +145,21 @@ static void deNoiseSpacialRGB(
 
         /* First pixel on each line doesn't have previous pixel */
         {
-            uint32_t px = in_row[0];
+            uint32_t px = frei0r_rgba_bits(in_row[0]);
             antR = (px & 0xFFu) << 16;
             antG = ((px >> 8) & 0xFFu) << 16;
             antB = ((px >> 16) & 0xFFu) << 16;
             unsigned int dstR = LineAnt[0] = LowPassMul(LineAnt[0], antR, Vertical);
             unsigned int dstG = LineAnt[1] = LowPassMul(LineAnt[1], antG, Vertical);
             unsigned int dstB = LineAnt[2] = LowPassMul(LineAnt[2], antB, Vertical);
-            out_row[0] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+            out_row[0] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                        | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                        | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                       | (px & 0xFF000000u);
+                       | (px & 0xFF000000u));
         }
 
         for (X = 1; X < W; X++) {
-            uint32_t px = in_row[X];
+            uint32_t px = frei0r_rgba_bits(in_row[X]);
             unsigned int *la = LineAnt + X * 3;
             antR = LowPassMul(antR, (px & 0xFFu) << 16, Horizontal);
             antG = LowPassMul(antG, ((px >> 8) & 0xFFu) << 16, Horizontal);
@@ -162,10 +169,10 @@ static void deNoiseSpacialRGB(
             unsigned int dstG = la[1] = LowPassMul(la[1], antG, Vertical);
             unsigned int dstB = la[2] = LowPassMul(la[2], antB, Vertical);
 
-            out_row[X] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+            out_row[X] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                        | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                        | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                       | (px & 0xFF000000u);
+                       | (px & 0xFF000000u));
         }
     }
 }
@@ -185,7 +192,7 @@ static void deNoiseRGB(const uint32_t *inframe,
         size_t i;
         *FrameAntPtr = FrameAnt = (unsigned short*)malloc(n * 3 * sizeof(unsigned short));
         for (i = 0; i < n; i++) {
-            uint32_t px = inframe[i];
+            uint32_t px = frei0r_rgba_bits(inframe[i]);
             FrameAnt[i * 3 + 0] = (unsigned short)((px & 0xFFu) << 8);
             FrameAnt[i * 3 + 1] = (unsigned short)(((px >> 8) & 0xFFu) << 8);
             FrameAnt[i * 3 + 2] = (unsigned short)(((px >> 16) & 0xFFu) << 8);
@@ -204,7 +211,7 @@ static void deNoiseRGB(const uint32_t *inframe,
     /* First pixel has no left nor top neighbor. Only previous frame */
     unsigned int antR, antG, antB;
     {
-        uint32_t px = inframe[0];
+        uint32_t px = frei0r_rgba_bits(inframe[0]);
         LineAnt[0] = antR = (px & 0xFFu) << 16;
         LineAnt[1] = antG = ((px >> 8) & 0xFFu) << 16;
         LineAnt[2] = antB = ((px >> 16) & 0xFFu) << 16;
@@ -217,15 +224,15 @@ static void deNoiseRGB(const uint32_t *inframe,
         FrameAnt[1] = (unsigned short)((dstG + 0x1000007Fu) >> 8);
         FrameAnt[2] = (unsigned short)((dstB + 0x1000007Fu) >> 8);
 
-        outframe[0] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+        outframe[0] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                     | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                     | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                    | (px & 0xFF000000u);
+                    | (px & 0xFF000000u));
     }
 
     /* First line has no top neighbor. Only left one for each pixel and last frame */
     for (X = 1; X < W; X++) {
-        uint32_t px = inframe[X];
+        uint32_t px = frei0r_rgba_bits(inframe[X]);
         unsigned int *la = LineAnt + X * 3;
         unsigned short *fa = FrameAnt + X * 3;
 
@@ -241,10 +248,10 @@ static void deNoiseRGB(const uint32_t *inframe,
         fa[1] = (unsigned short)((dstG + 0x1000007Fu) >> 8);
         fa[2] = (unsigned short)((dstB + 0x1000007Fu) >> 8);
 
-        outframe[X] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+        outframe[X] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                     | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                     | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                    | (px & 0xFF000000u);
+                    | (px & 0xFF000000u));
     }
 
     for (Y = 1; Y < H; Y++) {
@@ -254,7 +261,7 @@ static void deNoiseRGB(const uint32_t *inframe,
 
         /* First pixel on each line doesn't have previous pixel */
         {
-            uint32_t px = in_row[0];
+            uint32_t px = frei0r_rgba_bits(in_row[0]);
             antR = (px & 0xFFu) << 16;
             antG = ((px >> 8) & 0xFFu) << 16;
             antB = ((px >> 16) & 0xFFu) << 16;
@@ -271,14 +278,14 @@ static void deNoiseRGB(const uint32_t *inframe,
             LinePrev[1] = (unsigned short)((dstG + 0x1000007Fu) >> 8);
             LinePrev[2] = (unsigned short)((dstB + 0x1000007Fu) >> 8);
 
-            out_row[0] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+            out_row[0] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                        | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                        | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                       | (px & 0xFF000000u);
+                       | (px & 0xFF000000u));
         }
 
         for (X = 1; X < W; X++) {
-            uint32_t px = in_row[X];
+            uint32_t px = frei0r_rgba_bits(in_row[X]);
             unsigned int *la = LineAnt + X * 3;
             unsigned short *lp = LinePrev + X * 3;
 
@@ -298,10 +305,10 @@ static void deNoiseRGB(const uint32_t *inframe,
             lp[1] = (unsigned short)((dstG + 0x1000007Fu) >> 8);
             lp[2] = (unsigned short)((dstB + 0x1000007Fu) >> 8);
 
-            out_row[X] = (((dstR + 0x10007FFFu) >> 16) & 0xFFu)
+            out_row[X] = rgba_word((((dstR + 0x10007FFFu) >> 16) & 0xFFu)
                        | ((((dstG + 0x10007FFFu) >> 16) & 0xFFu) << 8)
                        | ((((dstB + 0x10007FFFu) >> 16) & 0xFFu) << 16)
-                       | (px & 0xFF000000u);
+                       | (px & 0xFF000000u));
         }
     }
 }

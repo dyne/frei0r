@@ -41,6 +41,24 @@ Copyright (C) 2010  Marko Cebokli    http://lea.hamradio.si/~s57uuu
 
 #include "fibe_f.h"
 
+/* Canonical RGBA word assembled from stored bytes, independent of host order.
+ * SIMD below is guarded for the x86 instruction set; its lanes use this order. */
+static inline uint32_t rgba_load(const uint32_t *pixel)
+{
+    const uint8_t *p = (const uint8_t *)pixel;
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static inline void rgba_store(uint32_t *pixel, uint32_t value)
+{
+    uint8_t *p = (uint8_t *)pixel;
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
 typedef struct
 {
 	int h;
@@ -81,7 +99,7 @@ static void alphagray(inst *in, const uint8_t *infr, uint8_t *oufr)
 	uint32_t *dst32 = (uint32_t *)oufr;
 	for (int i = 0; i < n; i++) {
 		uint32_t s = src[4 * i + 3];
-		dst32[i] = s | (s << 8) | (s << 16) | 0xFF000000u;
+		rgba_store(dst32 + i, s | (s << 8) | (s << 16) | 0xFF000000u);
 	}
 }
 
@@ -99,7 +117,7 @@ static void grayred(inst *in, const uint8_t *infr, uint8_t *oufr)
 		y = 64u + (y >> 1);
 		uint32_t rr = y + (a >> 1);
 		if (rr > 255u) rr = 255u;
-		dst32[i] = rr | (y << 8) | (y << 16) | 0xFF000000u;
+		rgba_store(dst32 + i, rr | (y << 8) | (y << 16) | 0xFF000000u);
 	}
 }
 
@@ -127,7 +145,7 @@ static void drawsel(inst *in, const uint8_t *infr, uint8_t *oufr, int bg)
 			r = (a * r + ia_bk) >> 8;
 			g = (a * g + ia_bk) >> 8;
 			b = (a * b + ia_bk) >> 8;
-			dst32[i] = r | (g << 8) | (b << 16) | 0xFF000000u;
+			rgba_store(dst32 + i, r | (g << 8) | (b << 16) | 0xFF000000u);
 		}
 	} else {
 		for (int y = 0; y < h; y++) {
@@ -144,7 +162,7 @@ static void drawsel(inst *in, const uint8_t *infr, uint8_t *oufr, int bg)
 				r = (a * r + ia_bk) >> 8;
 				g = (a * g + ia_bk) >> 8;
 				b = (a * b + ia_bk) >> 8;
-				dst32[i] = r | (g << 8) | (b << 16) | 0xFF000000u;
+				rgba_store(dst32 + i, r | (g << 8) | (b << 16) | 0xFF000000u);
 			}
 		}
 	}
@@ -539,9 +557,9 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 		if (in->op == 0) {
 			if (in->inv == 1) {
 				for (int i = 0; i < n; i++) {
-					uint32_t px = inframe[i];
+					uint32_t px = rgba_load(inframe + i);
 					uint32_t a = 255u - (px >> 24);
-					outframe[i] = (px & 0x00FFFFFFu) | (a << 24);
+					rgba_store(outframe + i, (px & 0x00FFFFFFu) | (a << 24));
 				}
 			} else {
 				if (outframe != inframe) {
@@ -553,16 +571,22 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 			uint32_t hi = (in->inv == 1) ? 0x00000000u : 0xFF000000u;
 			uint32_t lo = (in->inv == 1) ? 0xFF000000u : 0x00000000u;
 			for (int i = 0; i < n; i++) {
-				uint32_t px = inframe[i];
+				uint32_t px = rgba_load(inframe + i);
 				float a = (float)(px >> 24);
-				outframe[i] = (px & 0x00FFFFFFu) | ((a > thr_val) ? hi : lo);
+				rgba_store(outframe + i, (px & 0x00FFFFFFu) | ((a > thr_val) ? hi : lo));
 			}
 		}
 	} else {
 		if (!in->falpha) {
-			in->falpha = (float *)malloc((size_t)n * sizeof(float));
-			in->ab = (float *)malloc((size_t)n * sizeof(float));
-			if (!in->falpha || !in->ab) return;
+			float *falpha = (float *)malloc((size_t)n * sizeof(float));
+			float *ab = (float *)malloc((size_t)n * sizeof(float));
+			if (!falpha || !ab) {
+				free(falpha);
+				free(ab);
+				return;
+			}
+			in->falpha = falpha;
+			in->ab = ab;
 		}
 		float *cur = in->falpha;
 		float *nxt = in->ab;
@@ -576,7 +600,7 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 		}
 #endif
 		for (; i < n; i++) {
-			cur[i] = (float)(inframe[i] >> 24);
+			cur[i] = (float)(rgba_load(inframe + i) >> 24);
 		}
 
 		switch (in->op) {
@@ -631,7 +655,7 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 #endif
 			for (; i < n; i++) {
 				uint32_t a = (uint32_t)(uint8_t)(255.0f - cur[i]);
-				outframe[i] = (inframe[i] & 0x00FFFFFFu) | (a << 24);
+				rgba_store(outframe + i, (rgba_load(inframe + i) & 0x00FFFFFFu) | (a << 24));
 			}
 		} else {
 			i = 0;
@@ -645,7 +669,7 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 #endif
 			for (; i < n; i++) {
 				uint32_t a = (uint32_t)(uint8_t)cur[i];
-				outframe[i] = (inframe[i] & 0x00FFFFFFu) | (a << 24);
+				rgba_store(outframe + i, (rgba_load(inframe + i) & 0x00FFFFFFu) | (a << 24));
 			}
 		}
 	}
