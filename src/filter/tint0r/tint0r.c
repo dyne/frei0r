@@ -25,29 +25,6 @@
 #include <emmintrin.h>
 #endif
 
-/* Check for SSE4.1 support */
-#if defined(__SSE4_1__)
-#include <smmintrin.h>
-#define USE_SSE4_1 1
-#else
-#define USE_SSE4_1 0
-#endif
-
-/* Check for other SIMD instruction sets */
-#if defined(__AVX__) && defined(__AVX2__)
-#include <immintrin.h>
-#define USE_AVX2 1
-#else
-#define USE_AVX2 0
-#endif
-
-#if defined(__ARM_NEON__) || defined(__ARM_NEON)
-#include <arm_neon.h>
-#define USE_NEON 1
-#else
-#define USE_NEON 0
-#endif
-
 #include <frei0r.h>
 #include <frei0r/math.h>
 
@@ -175,79 +152,7 @@ static inline unsigned char map_color(double amount, double comp_amount, float c
   return (unsigned char)(255*CLAMP(val, 0, 1));
 }
 
-#if USE_SSE4_1
-static void tint_sse41(const uint32_t* inframe, uint32_t* outframe, size_t len,
-                       double amount, f0r_param_color_t blackColor, f0r_param_color_t whiteColor)
-{
-  const __m128 weights = _mm_set_ps(0.0, 0.114, 0.587, 0.299),
-  sse_amount = _mm_set1_ps(amount),
-  /* Pass the alpha channel */
-  comp_amount = _mm_set_ps(1.0,
-                           1.0 - amount,
-                           1.0 - amount,
-                           1.0 - amount);
-
-  /* Zero the alpha component to exclude it from calculations. */
-  const __m128 cmin = _mm_set_ps(0.0, blackColor.b, blackColor.g, blackColor.r),
-  cdelta = _mm_sub_ps(_mm_set_ps(0.0, whiteColor.b, whiteColor.g, whiteColor.r), cmin),
-  tmp0 = _mm_mul_ps(cdelta, sse_amount),
-  tmp1 = _mm_mul_ps(_mm_mul_ps(sse_amount, _mm_set1_ps(255.0)), cmin);
-
-  __m128i p;
-  __m128 p0, p1, p2, p3, luma;
-
-  // Process pixels in groups of 4
-  for (size_t i = 0; i < len; i++)
-  {
-    /* Load four pixels at once. */
-    p = _mm_loadu_si128((__m128i*)(inframe + i * 4));
-
-    /* Extract four pixels into separate XMM registers and convert them to float. */
-    p0 = _mm_cvtepi32_ps(_mm_cvtepu8_epi32(p));
-    p1 = _mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p, 4)));
-    p2 = _mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p, 8)));
-    p3 = _mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_srli_si128(p, 12)));
-
-    #define tint(v) \
-      luma = _mm_dp_ps((v), weights, 0x7F); \
-      v = _mm_add_ps(_mm_mul_ps(comp_amount, (v)), \
-                     _mm_add_ps(_mm_mul_ps(luma, tmp0), tmp1));
-
-    tint(p0); tint(p1); tint(p2); tint(p3);
-
-    /* Convert from float to int */
-    __m128i pi0, pi1, pi2, pi3;
-    pi0 = _mm_cvtps_epi32(p0);
-    pi1 = _mm_cvtps_epi32(p1);
-    pi2 = _mm_cvtps_epi32(p2);
-    pi3 = _mm_cvtps_epi32(p3);
-
-    /* Gather the processed pixels */
-    p = _mm_packus_epi16(_mm_packus_epi32(pi0, pi1),
-                         _mm_packus_epi32(pi2, pi3));
-
-    _mm_storeu_si128((__m128i*)(outframe + i * 4), p);
-  }
-}
-#elif USE_AVX2
-static void tint_avx2(const uint32_t* inframe, uint32_t* outframe, size_t len,
-                      double amount, f0r_param_color_t blackColor, f0r_param_color_t whiteColor)
-{
-  // AVX2 implementation would go here
-  // For now, fall back to scalar implementation
-  // This is a placeholder for a future AVX2 implementation
-}
-#elif USE_NEON
-static void tint_neon(const uint32_t* inframe, uint32_t* outframe, size_t len,
-                      double amount, f0r_param_color_t blackColor, f0r_param_color_t whiteColor)
-{
-  // NEON implementation would go here
-  // For now, fall back to scalar implementation
-  // This is a placeholder for a future NEON implementation
-}
-#endif
-
-static void tint_scalar(const uint32_t* inframe, uint32_t* outframe, size_t len,
+static void tint_pixels(const uint32_t* inframe, uint32_t* outframe, size_t len,
                         double amount, f0r_param_color_t blackColor, f0r_param_color_t whiteColor)
 {
   double comp_amount = 1.0 - amount;
@@ -336,24 +241,6 @@ void f0r_update(f0r_instance_t instance, double time,
   tint0r_instance_t* inst = (tint0r_instance_t*)instance;
   size_t len = inst->width * inst->height;
 
-#if USE_SSE4_1
-  // Process in chunks of 4 pixels for SSE
-  size_t sse_len = len / 4;
-  size_t remainder = len % 4;
-
-  if (sse_len > 0) {
-    tint_sse41(inframe, outframe, sse_len, inst->amount, inst->blackColor, inst->whiteColor);
-  }
-
-  // Handle remaining pixels with scalar implementation
-  if (remainder > 0) {
-    const uint32_t* remaining_in = inframe + (sse_len * 4);
-    uint32_t* remaining_out = outframe + (sse_len * 4);
-    tint_scalar(remaining_in, remaining_out, remainder, inst->amount, inst->blackColor, inst->whiteColor);
-  }
-#else
-  // Use scalar implementation for all pixels
-  tint_scalar(inframe, outframe, len, inst->amount, inst->blackColor, inst->whiteColor);
-#endif
+  tint_pixels(inframe, outframe, len, inst->amount, inst->blackColor, inst->whiteColor);
 }
 
