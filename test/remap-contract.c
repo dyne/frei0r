@@ -96,6 +96,67 @@ static void nearest(fixture_t *f, int perspective)
     check(f, !memcmp(f->output, f->mask, bytes), "warped nearest sampling, holes and collisions");
 }
 
+static void corner_triangles(fixture_t *f)
+{
+    size_t bytes = f->count * sizeof(*f->input);
+    const double rectangle[4][2] = {{0.375,0.375}, {0.625,0.375},
+                                    {0.625,0.625}, {0.375,0.625}};
+    const double feathers[] = {1.0, 17.0};
+    /* A constant color separates the mapped triangle from the black outside. */
+    for (unsigned i = 0; i < f->count; ++i) {
+        uint8_t *p = (uint8_t *)&f->input[i];
+        p[0] = 23; p[1] = 61; p[2] = 97; p[3] = 255;
+    }
+    set(f, 8, 0.0); set(f, 11, 0.5 / 7.0); set(f, 14, 0.0);
+    for (unsigned side = 0; side < 4; ++side) {
+        double vertex[4][2];
+        memcpy(vertex, rectangle, sizeof(vertex));
+        memcpy(vertex[(side + 1) % 4], vertex[side], sizeof(vertex[0]));
+        for (unsigned i = 0; i < 4; ++i) {
+            set(f, 2*i, vertex[i][0]); set(f, 2*i+1, vertex[i][1]);
+        }
+        set(f, 12, 0.0);
+        render(f, 3 + side, 0, -1);
+        memcpy(f->opaque, f->output, bytes);
+        for (unsigned feather = 0; feather < 2; ++feather) {
+            unsigned covered = 0, feathered = 0;
+            set(f, 13, feathers[feather] / 100.0); set(f, 12, 1.0);
+            render(f, 3 + side, 0, feather);
+            for (unsigned i = 0; i < f->count; ++i) {
+                const uint8_t *base = (const uint8_t *)&f->opaque[i];
+                const uint8_t *pixel = (const uint8_t *)&f->output[i];
+                int expected = 0;
+                if (base[0] || base[1] || base[2]) {
+                    double distance = HUGE_VAL;
+                    double x = i % f->w + 0.5, y = i / f->w + 0.5;
+                    for (unsigned edge = 0; edge < 4; ++edge) {
+                        if (edge == side) continue; /* no boundary of zero length */
+                        unsigned next = (edge + 1) % 4;
+                        double ax = (3*vertex[edge][0]-1)*f->w + 0.5;
+                        double ay = (3*vertex[edge][1]-1)*f->h + 0.5;
+                        double dx = 3*(vertex[next][0]-vertex[edge][0])*f->w;
+                        double dy = 3*(vertex[next][1]-vertex[edge][1])*f->h;
+                        double d = fabs(dx*(y-ay)-dy*(x-ax)) / hypot(dx,dy);
+                        if (d < distance) distance = d;
+                    }
+                    expected = distance < feathers[feather] ?
+                        (int)(255 * distance / feathers[feather]) : 255;
+                    ++covered;
+                    if (expected > 0 && expected < 255) ++feathered;
+                }
+                /* The independent double-distance oracle allows one byte of
+                 * float rounding, while still detecting a spurious zero edge. */
+                if (memcmp(base, pixel, 3) || abs((int)pixel[3]-expected) > 1) {
+                    check(f, 0, "triangle color or alpha distance to valid edges");
+                    break;
+                }
+            }
+            check(f, covered != 0, "triangle has mapped pixels");
+            if (feather == 1) check(f, feathered != 0, "triangle has feathered pixels");
+        }
+    }
+}
+
 static void corners(fixture_t *f)
 {
     size_t bytes = f->count * sizeof(*f->input);
@@ -138,7 +199,7 @@ static void corners(fixture_t *f)
     /* Collapse the last side into a triangle to exercise its distinct map. */
     set(f, 6, 0.625); set(f, 11, 0.2); set(f, 12, 0.0);
     render(f, 2, 1, -1);
-
+    corner_triangles(f);
 }
 
 static void fish(fixture_t *f)

@@ -394,20 +394,23 @@ static void make_alphamap(unsigned char *amap, tocka2 vog[], int wo, int ho, flo
 	tocka2 t;
 	int i,j;
 	premica2 p12,p23,p34,p41;
+	int t12,t23,t34,t41;
 
-	premica2d(vog[0],vog[1],&p12);	//  1-2
-	premica2d(vog[2],vog[3],&p34);	//  3-4
-	premica2d(vog[3],vog[0],&p41);	//  4-1
-	premica2d(vog[1],vog[2],&p23);	//  2-3
+	t12=premica2d(vog[0],vog[1],&p12);	//  1-2
+	t34=premica2d(vog[2],vog[3],&p34);	//  3-4
+	t41=premica2d(vog[3],vog[0],&p41);	//  4-1
+	t23=premica2d(vog[1],vog[2],&p23);	//  2-3
 
 	for (i=0;i<ho;i++)
 		for (j=0;j<wo;j++)
 		{
 		t.x=(float)i+0.5; t.y=(float)j+0.5;
-		r12=fabsf(razd_t_p(t,p12));
-		r23=fabsf(razd_t_p(t,p23));
-		r34=fabsf(razd_t_p(t,p34));
-		r41=fabsf(razd_t_p(t,p41));
+		// Coincident adjacent corners form a triangle: the missing side
+		// has no line and must not contribute a feather distance.
+		r12=t12==-10 ? 1.0E22f : fabsf(razd_t_p(t,p12));
+		r23=t23==-10 ? 1.0E22f : fabsf(razd_t_p(t,p23));
+		r34=t34==-10 ? 1.0E22f : fabsf(razd_t_p(t,p34));
+		r41=t41==-10 ? 1.0E22f : fabsf(razd_t_p(t,p41));
 		rmin=1.0E22;
 		if ((r12<rmin) && (nots[0]!=1)) rmin=r12;
 		if ((r23<rmin) && (nots[1]!=1)) rmin=r23;
@@ -486,8 +489,9 @@ static int geom4c_b(int wi, int hi, int wo, int ho, tocka2 vog[], int str, float
 		return 0;
 	}
 
-	p1=presecisce2(p12,p34,&S);		//tocka S
-	p2=presecisce2(p41,p23,&R);		//tocka R
+	// Do not read an undefined line before the triangle overrides below.
+	p1=(t12==-10 || t34==-10) ? -1 : presecisce2(p12,p34,&S);
+	p2=(t41==-10 || t23==-10) ? -1 : presecisce2(p41,p23,&R);
 
 	//preveri degeneracijo v trikotnik (sovpadanje nediagonalnih tock)
 	//check for degeneration into triangle (coincident non-diagonal c.)

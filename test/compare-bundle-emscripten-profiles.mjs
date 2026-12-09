@@ -8,10 +8,11 @@ if (!scalarPath || !simdPath) {
 }
 
 const require = createRequire(import.meta.url);
+const crypto = require('node:crypto');
 const decoder = new TextDecoder();
-// These descriptors explicitly seed private generators from time(NULL).  They
-// remain covered by every registry run, but their pixels cannot be compared
-// between separately-created scalar and SIMD module instances.
+// Preserve the existing reviewed exclusions for private time-seeded generators.
+// Both descriptors still execute in every registry run; host controls do not
+// broaden or remove this separately maintained exclusion policy.
 const crossProfilePixelExclusions = new Set(['delaygrab', 'partik0l']);
 
 function cString(module, pointer) {
@@ -22,6 +23,7 @@ function cString(module, pointer) {
 
 async function load(path) {
   const createBundleRegistry = require(resolve(path));
+  const calls = { clock: 0, entropy: 0, bytes: 0 };
   const module = await createBundleRegistry();
   const api = {
     run: module._f0r_bundle_emscripten_run,
@@ -31,12 +33,32 @@ async function load(path) {
   };
   if (Object.values(api).some((value) => typeof value !== 'function'))
     throw new Error(`missing registry comparison exports in ${path}`);
-  return { module, api };
+  return { module, api, calls };
 }
 
 function run(label, loaded) {
-  if (loaded.api.run() !== 0)
-    throw new Error(`${label} registry execution failed`);
+  const originalNow = Date.now;
+  const originalFill = crypto.randomFillSync;
+  let entropy = 1;
+  // Emscripten's Node host imports use these APIs. Scope the fixed clock and
+  // resettable entropy stream to this synchronous run and always restore them.
+  Date.now = () => { ++loaded.calls.clock; return 1700000000000; };
+  crypto.randomFillSync = (buffer) => {
+    const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    for (let i = 0; i < bytes.length; ++i) {
+      entropy ^= entropy << 13; entropy ^= entropy >>> 17; entropy ^= entropy << 5;
+      bytes[i] = entropy & 255;
+    }
+    ++loaded.calls.entropy; loaded.calls.bytes += bytes.length;
+    return buffer;
+  };
+  try {
+    if (loaded.api.run() !== 0)
+      throw new Error(`${label} registry execution failed`);
+  } finally {
+    Date.now = originalNow;
+    crypto.randomFillSync = originalFill;
+  }
   const count = loaded.api.count();
   return Array.from({ length: count }, (_, index) => ({
     id: cString(loaded.module, loaded.api.idAt(index)),
@@ -50,6 +72,9 @@ const scalarFirst = run('scalar first', scalar);
 const scalarSecond = run('scalar second', scalar);
 const simdFirst = run('SIMD first', simd);
 const simdSecond = run('SIMD second', simd);
+for (const [profile, loaded] of [['scalar', scalar], ['SIMD', simd]]) {
+  console.log(`controlled host imports ${profile}: clock=${loaded.calls.clock} entropy=${loaded.calls.entropy} bytes=${loaded.calls.bytes}`);
+}
 
 if (scalarFirst.length !== simdFirst.length || scalarFirst.length !== scalarSecond.length ||
     scalarFirst.length !== simdSecond.length)
