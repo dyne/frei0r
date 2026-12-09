@@ -128,12 +128,11 @@ for (i=0;i<256;i++)
 static void make_lut2(float r, float g, float b, lut_s *lut, int norm, int cm)
 {
 int i;
-float rr,gg,bb,gama,l;
+float rr,gg,bb,l;
 
 float gama_r=map_value_forward_log(r,3.0,0.3333);
 float gama_g=map_value_forward_log(g,3.0,0.3333);
 float gama_b=map_value_forward_log(b,3.0,0.3333);
-(void)gama;
 
 for (i=0;i<256;i++)
 	{
@@ -242,7 +241,7 @@ for (i=0;i<256;i++)
 }
 
 //----------------------------------------------------
-//F0R_COLOR_MODEL_RGBA8888  little endian
+//F0R_COLOR_MODEL_RGBA8888: ordered bytes on every target.
 static inline uint32_t div255_exact(uint32_t x)
 {
 	return (x + 1u + (x >> 8)) >> 8;
@@ -259,11 +258,18 @@ if (ac==0)
 	{
 	for (i=0;i<size;i++)
 		{
+#ifdef __SSE2__
 		uint32_t px = inframe[i];
 		outframe[i] = (uint32_t)lr[px & 255u]
 		            | ((uint32_t)lg[(px >> 8) & 255u] << 8)
 		            | ((uint32_t)lb[(px >> 16) & 255u] << 16)
 		            | (px & 0xFF000000u);
+#else
+		const unsigned char *src = (const unsigned char *)(inframe+i);
+		unsigned char *dst = (unsigned char *)(outframe+i);
+		dst[0] = lr[src[0]]; dst[1] = lg[src[1]];
+		dst[2] = lb[src[2]]; dst[3] = src[3];
+#endif
 		}
 	}
 else		//alpha controlled
@@ -305,16 +311,15 @@ else		//alpha controlled
 #endif
 	for (;i<size;i++)
 		{
-		uint32_t px = inframe[i];
-		uint32_t a = px >> 24;
+		const unsigned char *src = (const unsigned char *)(inframe+i);
+		unsigned char *dst = (unsigned char *)(outframe+i);
+		uint32_t a = src[3];
 		uint32_t ia = 255u - a;
-		uint32_t sr = px & 255u;
-		uint32_t sg = (px >> 8) & 255u;
-		uint32_t sb = (px >> 16) & 255u;
+		uint32_t sr = src[0], sg = src[1], sb = src[2];
 		uint32_t r = div255_exact(ia * sr + a * lr[sr]);
 		uint32_t g = div255_exact(ia * sg + a * lg[sg]);
 		uint32_t b = div255_exact(ia * sb + a * lb[sb]);
-		outframe[i] = r | (g << 8) | (b << 16) | (px & 0xFF000000u);
+		dst[0] = r; dst[1] = g; dst[2] = b; dst[3] = a;
 		}
 	}
 }

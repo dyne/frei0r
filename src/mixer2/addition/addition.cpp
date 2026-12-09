@@ -21,9 +21,7 @@
 #include "frei0r.hpp"
 #include "frei0r/math.h"
 
-#if defined(__SSE2__)
-#include <emmintrin.h>
-#endif
+#include "../mixer_sse2.h"
 
 #define NBYTES 4
 #define ALPHA 3
@@ -48,13 +46,13 @@ public:
               const uint32_t* in1,
               const uint32_t* in2)
   {
-    const uint8_t* __restrict__ A = reinterpret_cast<const uint8_t*>(in1);
-    const uint8_t* __restrict__ B = reinterpret_cast<const uint8_t*>(in2);
-    uint8_t* __restrict__ D = reinterpret_cast<uint8_t*>(out);
+    const uint8_t* A = reinterpret_cast<const uint8_t*>(in1);
+    const uint8_t* B = reinterpret_cast<const uint8_t*>(in2);
+    uint8_t* D = reinterpret_cast<uint8_t*>(out);
     const size_t total_bytes = static_cast<size_t>(size) * NBYTES;
     size_t i = 0;
 
-#if defined(__SSE2__)
+#ifdef FREI0R_MIXER_SSE2
     const __m128i alpha_mask = _mm_set1_epi32(static_cast<int>(0xFF000000u));
     for (; i + 16 <= total_bytes; i += 16)
       {

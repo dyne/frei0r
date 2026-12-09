@@ -708,10 +708,11 @@ void f0r_update(f0r_instance_t instance, double time,
 	const unsigned char* lb = inst->lut_b;
 
 	for (unsigned int i = 0; i < len; ++i) {
-		uint32_t px = inframe[i];
-		outframe[i] = (uint32_t)lr[px & 0xFFu]
-		            | ((uint32_t)lg[(px >> 8) & 0xFFu] << 8)
-		            | ((uint32_t)lb[(px >> 16) & 0xFFu] << 16)
-		            | (px & 0xFF000000u);
+		const unsigned char *src = (const unsigned char *)(inframe + i);
+		unsigned char *dst = (unsigned char *)(outframe + i);
+		dst[0] = lr[src[0]];
+		dst[1] = lg[src[1]];
+		dst[2] = lb[src[2]];
+		dst[3] = src[3];
 	}
 }

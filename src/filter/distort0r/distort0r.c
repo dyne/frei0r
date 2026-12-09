@@ -34,8 +34,8 @@ typedef struct distorter_instance
 static const double FREQUENCY_SCALE = 200.0;
 static const double SPEED_SCALE = 2.0;
 
-static void interpolateGrid(const grid_point_t* __restrict__ grid, unsigned int w, unsigned int h,
-                            const uint32_t* __restrict__ src, uint32_t* __restrict__ dst);
+static void interpolateGrid(const grid_point_t* grid, unsigned int w, unsigned int h,
+                            const uint32_t* src, uint32_t* dst);
 
 int f0r_init()
 {
@@ -188,8 +188,8 @@ void f0r_update(f0r_instance_t instance, double time,
   const double amp_h = amp * (h / 4);
 
   /* Precompute 1D x-dependent terms (reduces sin() calls from O(gx*gy) to O(gx+gy)) */
-  double* __restrict__ dx_tab = inst->dx_tab;
-  double* __restrict__ sin_x_tab = inst->sin_x_tab;
+  double* dx_tab = inst->dx_tab;
+  double* sin_x_tab = inst->sin_x_tab;
   unsigned int gx_count = 0;
   for (unsigned int x = 0; x <= w; x += GRID_SIZE, ++gx_count)
     {
@@ -197,7 +197,7 @@ void f0r_update(f0r_instance_t instance, double time,
       sin_x_tab[gx_count] = sin(freq * x / w + t_mod);
     }
 
-  grid_point_t* __restrict__ pt = inst->grid;
+  grid_point_t* pt = inst->grid;
   for (unsigned int y = 0; y <= h; y += GRID_SIZE)
     {
       const double dy = (-4. / (h_ * h_) * y + 4. / h_) * y;
@@ -216,8 +216,8 @@ void f0r_update(f0r_instance_t instance, double time,
   interpolateGrid(inst->grid, w, h, inframe, outframe);
 }
 
-static void interpolateGrid(const grid_point_t* __restrict__ grid, unsigned int w, unsigned int h,
-                            const uint32_t* __restrict__ src, uint32_t* __restrict__ dst)
+static void interpolateGrid(const grid_point_t* grid, unsigned int w, unsigned int h,
+                            const uint32_t* src, uint32_t* dst)
 {
   const unsigned int grid_x = (w / GRID_SIZE);
   const unsigned int grid_y = (h / GRID_SIZE);
@@ -246,7 +246,7 @@ static void interpolateGrid(const grid_point_t* __restrict__ grid, unsigned int 
           const int32_t step_end_col_u   = (lr.u - ur.u) >> GRID_SIZE_LOG;
           const int32_t step_end_col_v   = (lr.v - ur.v) >> GRID_SIZE_LOG;
 
-          uint32_t* __restrict__ pos = dst_band + (x << GRID_SIZE_LOG);
+          uint32_t* pos = dst_band + (x << GRID_SIZE_LOG);
 
           for (unsigned int block_y = 0; block_y < GRID_SIZE; ++block_y)
             {

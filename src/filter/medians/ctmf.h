@@ -318,8 +318,11 @@ static void ctmf_helper(
         }
     }
 
-#if defined(__SSE2__) || defined(__MMX__)
+#if defined(__MMX__) && !defined(__SSE2__)
+    /* Only the MMX histogram branch changes the shared MMX/x87 state. */
     _mm_empty();
+#endif
+#if defined(__SSE2__) || defined(__MMX__)
     _mm_free(h_coarse);
     _mm_free(h_fine);
 #else

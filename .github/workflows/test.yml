@@ -40,6 +40,21 @@ jobs:
         run: |
           cmake -S . -B build -G "NMake Makefiles" -D BUILD_TESTING=OFF -D WITHOUT_OPENCV=1 -D WITHOUT_CAIRO=1 -D WITHOUT_GAVL=1
           cmake --build build
+      - name: Build and run tonal compatibility contracts
+        run: |
+          cmake -S test/tonal -B build-tonal -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-tonal
+          ctest --test-dir build-tonal --output-on-failure --no-tests=error
+      - name: Build and run grading compatibility contracts
+        run: |
+          cmake -S test/grading -B build-grading -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-grading
+          ctest --test-dir build-grading --output-on-failure --no-tests=error
+      - name: Build and run color compatibility contracts
+        run: |
+          cmake -S test/color -B build-color -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-color
+          ctest --test-dir build-color --output-on-failure --no-tests=error
 
   c-lint:
     name: 🚨 C lint

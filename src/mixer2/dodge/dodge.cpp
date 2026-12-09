@@ -63,9 +63,9 @@ public:
               const uint32_t* in1,
               const uint32_t* in2)
   {
-    const uint8_t* __restrict__ src1 = reinterpret_cast<const uint8_t*>(in1);
-    const uint8_t* __restrict__ src2 = reinterpret_cast<const uint8_t*>(in2);
-    uint8_t* __restrict__ dst = reinterpret_cast<uint8_t*>(out);
+    const uint8_t* src1 = reinterpret_cast<const uint8_t*>(in1);
+    const uint8_t* src2 = reinterpret_cast<const uint8_t*>(in2);
+    uint8_t* dst = reinterpret_cast<uint8_t*>(out);
     const size_t total_bytes = static_cast<size_t>(size) * NBYTES;
 
     for (size_t i = 0; i < total_bytes; i += NBYTES)

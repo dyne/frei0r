@@ -27,9 +27,11 @@ public:
         /* Even line: min(v * 150 / 128, v) == v identically for all uint8_t */
         memcpy(out + (size_t)line * w, in + (size_t)line * w, row_bytes);
 
+        if (line + 1 >= h) break;
+
         /* Odd line: min(v * 64 / 128, v) == v >> 1 for each byte */
-        const uint32_t* __restrict__ src = in + (size_t)(line + 1) * w;
-        uint32_t* __restrict__ dst = out + (size_t)(line + 1) * w;
+        const uint32_t* src = in + (size_t)(line + 1) * w;
+        uint32_t* dst = out + (size_t)(line + 1) * w;
         for (unsigned int x = 0; x < w; ++x)
           {
             dst[x] = (src[x] >> 1) & 0x7F7F7F7Fu;

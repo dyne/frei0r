@@ -31,6 +31,7 @@ Copyright (C) 2011  Marko Cebokli    http://lea.hamradio.si/~s57uuu
 //stdio samo za debug izpise
 //#include <stdio.h>
 #include <frei0r.h>
+#include "frei0r/rgba.h"
 #include <stdlib.h>
 #include <math.h>
 #include <assert.h>
@@ -209,12 +210,20 @@ f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
     inst *in;
 
     in=calloc(1,sizeof(inst));
+    if (!in) return NULL;
     in->w=width;
     in->h=height;
 
-    in->img=calloc((size_t)width*height*4,sizeof(float));
+    in->img=calloc((size_t)width*height,sizeof(*in->img));
     in->lb=calloc((size_t)(width > height ? width : height) + 256, sizeof(float_rgba));
     in->bot_avg=calloc(width, sizeof(float_rgba));
+    if (!in->img || !in->lb || !in->bot_avg) {
+        free(in->img);
+        free(in->lb);
+        free(in->bot_avg);
+        free(in);
+        return NULL;
+    }
 
     in->am=map_value_forward_log(0.2, 0.5, 100.0);
     in->a1=-0.796093; in->a2=0.186308;
@@ -366,7 +375,8 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 
     if (in->am==0.0)	//zero blur, just copy and return
     {
-        memcpy(outframe, inframe, in->w * in->h * sizeof(uint32_t));
+        if (outframe != inframe)
+            memcpy(outframe, inframe, in->w * in->h * sizeof(uint32_t));
         return;
     }
     //do the blur
@@ -388,7 +398,8 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
                 uint32_t *dst_row = &outframe[in->w * (in->h - 3 + i)];
                 const uint32_t *in_row = &inframe[in->w * (in->h - 3 + i)];
                 for (int j = 0; j < in->w; j++) {
-                    dst_row[j] = (src_row[j] & 0x00FFFFFFu) | (in_row[j] & 0xFF000000u);
+                    const uint8_t *rgb = (const uint8_t *)&src_row[j];
+                    dst_row[j] = frei0r_rgba(rgb[0], rgb[1], rgb[2], ((const uint8_t *)&in_row[j])[3]);
                 }
             }
         }

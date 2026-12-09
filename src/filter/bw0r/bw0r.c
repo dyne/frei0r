@@ -87,7 +87,9 @@ void f0r_update(f0r_instance_t instance, double time,
   {
     const unsigned char* tmpc = (const unsigned char*)(inframe + i);
     unsigned int tmpbw = ((unsigned int)tmpc[0] + tmpc[1] + tmpc[2]) / 3u;
-    outframe[i] = ((uint32_t)tmpc[3] << 24) | (tmpbw << 16) | (tmpbw << 8) | tmpbw;
+    unsigned char *dst = (unsigned char *)(outframe + i);
+    dst[0] = dst[1] = dst[2] = (unsigned char)tmpbw;
+    dst[3] = tmpc[3];
   }
 }
 

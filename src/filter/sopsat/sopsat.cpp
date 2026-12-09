@@ -25,6 +25,41 @@
 #include "frei0r.hpp"
 #include "frei0r/math.h"
 
+/**
+  This filter implements a standard way of color correction proposed by
+  the American Society of Cinematographers: The Color Decision List, also
+  known as the
+
+     ASC CDL
+
+  More information about the ASC CDL can be found on Wikipedia[1], and
+  the current revision of the specification, including example code, can
+  be obtained by sending a mail to asc-cdl at theasc dot com. (Really works.)
+
+  The ASC CDL is a standard format for basic primary color correction (primary
+  meaning affecting the whole image and not only selected parts). Even big
+  editing systems use it :) This filter only obtains the values; Importing and
+  exporting to one of the possible ASC CDL exchange files must be done elsewhere.
+
+  Basically there are two stages in the correction:
+  1. SOP correction for each channel separately
+  2. Overall saturation correction
+  All corrections work on [0,1], so the RGB(A) values need to be transposed
+  from {0,...,255} to [0,1].
+  1. SOP correction
+     * Slope:   out = in * slope;   0 <= slope < \infty
+     * Offset:  out = in + offset;  -\infty < offset < \infty
+     * Power:   out = in^power;     0 < power < \infty
+  2. Saturation
+     * Luma:    Y = 0.2126 R + 0.7152 G + 0.0722 B (according to Rec. 709)
+     * Forall channels:
+                out = luma + sat * (in-luma)
+  As the values may exceed 1 (or 0), they need to be clamped where necessary.
+
+
+  [1] http://en.wikipedia.org/wiki/Color_Decision_List
+ */
+
 class SOPSat : public frei0r::filter
 {
 
@@ -97,6 +132,7 @@ public:
             updateLUT();
         }
 
+#if defined(__SSE2__)
         const unsigned char *pixel = (const unsigned char *) in;
         const unsigned char *lutR = m_lutR;
         const unsigned char *lutG = m_lutG;
@@ -186,7 +222,38 @@ public:
                 out[i] = ro | (go << 8) | (bo << 16) | ((uint32_t)lutA[a] << 24);
             }
         }
-    }
+#else
+
+
+        unsigned char *pixel = (unsigned char *) in;
+        unsigned char *dest = (unsigned char *) out;
+
+        if (fabs(m_sat-1) < 0.001) {
+            // Calculating the saturation is expensive. So first check whether
+            // we really need to do it.
+            // Keeping the if/else outside of the loop gives a little speed gain.
+            // Worth the duplicate code, as only 4 lines so far :)
+
+            for (unsigned int i = 0; i < size; i++) {
+                *dest++ = m_lutR[*pixel++];
+                *dest++ = m_lutG[*pixel++];
+                *dest++ = m_lutB[*pixel++];
+                *dest++ = m_lutA[*pixel++];
+            }
+        } else {
+            double luma;
+            for (unsigned int i = 0; i < size; i++) {
+                luma =   0.2126 * m_lutR[*(pixel+0)]
+                       + 0.7152 * m_lutG[*(pixel+1)]
+                       + 0.0722 * m_lutB[*(pixel+2)];
+                *dest++ = CLAMP0255(luma + m_sat*(m_lutR[*pixel++]-luma));
+                *dest++ = CLAMP0255(luma + m_sat*(m_lutG[*pixel++]-luma));
+                *dest++ = CLAMP0255(luma + m_sat*(m_lutB[*pixel++]-luma));
+                *dest++ = m_lutA[*pixel++];
+            }
+        }
+#endif
+}
 
 private:
     unsigned char m_lutR[256];

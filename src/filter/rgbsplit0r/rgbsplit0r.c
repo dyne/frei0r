@@ -25,6 +25,7 @@
 #include <assert.h>
 
 #include "frei0r.h"
+#include "frei0r/rgba.h"
 
 typedef struct rgbsplit0r_instance
 {
@@ -166,19 +167,19 @@ void f0r_get_param_value(f0r_instance_t instance,
 
 }
 
-static inline void rgbsplit_border_px(uint32_t* __restrict__ drow,
-                                      const uint32_t* __restrict__ g_row,
-                                      const uint32_t* __restrict__ b_base,
-                                      const uint32_t* __restrict__ r_base,
+static inline void rgbsplit_border_px(uint32_t* drow,
+                                      const uint32_t* g_row,
+                                      const uint32_t* b_base,
+                                      const uint32_t* r_base,
                                       int x, int w, int sx)
 {
-    uint32_t out = g_row[x] & 0xFF00FF00u;
+    uint32_t out = g_row[x] & frei0r_rgba(0, 255, 0, 255);
     int bx = x - sx;
     if (b_base && (unsigned int)bx < (unsigned int)w)
-        out |= b_base[bx] & 0xFFFF0000u;
+        out |= b_base[bx] & frei0r_rgba(0, 0, 255, 255);
     int rx = x + sx;
     if (r_base && (unsigned int)rx < (unsigned int)w)
-        out |= r_base[rx] & 0xFF0000FFu;
+        out |= r_base[rx] & frei0r_rgba(255, 0, 0, 255);
     drow[x] = out;
 }
 
@@ -199,6 +200,14 @@ void f0r_update(f0r_instance_t instance, double time,
         return;
     }
 
+    uint32_t *saved = NULL;
+    if (src == dst) {
+        saved = (uint32_t*)malloc((size_t)w * h * sizeof(*saved));
+        if (!saved) return;
+        memcpy(saved, src, (size_t)w * h * sizeof(*saved));
+        src = saved;
+    }
+
     const int abs_sx = (sx < 0) ? -sx : sx;
     const int x_start = (abs_sx < w) ? abs_sx : w;
     int x_end = (w > abs_sx) ? (w - abs_sx) : 0;
@@ -208,10 +217,10 @@ void f0r_update(f0r_instance_t instance, double time,
     {
         const int by = y - sy;
         const int ry = y + sy;
-        const uint32_t* __restrict__ g_row = src + (size_t)y * w;
-        const uint32_t* __restrict__ b_base = ((unsigned int)by < (unsigned int)h) ? (src + (size_t)by * w) : NULL;
-        const uint32_t* __restrict__ r_base = ((unsigned int)ry < (unsigned int)h) ? (src + (size_t)ry * w) : NULL;
-        uint32_t* __restrict__ drow = dst + (size_t)y * w;
+        const uint32_t* g_row = src + (size_t)y * w;
+        const uint32_t* b_base = ((unsigned int)by < (unsigned int)h) ? (src + (size_t)by * w) : NULL;
+        const uint32_t* r_base = ((unsigned int)ry < (unsigned int)h) ? (src + (size_t)ry * w) : NULL;
+        uint32_t* drow = dst + (size_t)y * w;
 
         for (int x = 0; x < x_start; ++x)
             rgbsplit_border_px(drow, g_row, b_base, r_base, x, w, sx);
@@ -220,35 +229,32 @@ void f0r_update(f0r_instance_t instance, double time,
         {
             if (b_base && r_base)
             {
-                const uint32_t* __restrict__ b_ptr = b_base - sx;
-                const uint32_t* __restrict__ r_ptr = r_base + sx;
                 for (int x = x_start; x < x_end; ++x)
-                    drow[x] = (g_row[x] & 0xFF00FF00u)
-                            | (b_ptr[x] & 0xFFFF0000u)
-                            | (r_ptr[x] & 0xFF0000FFu);
+                    drow[x] = (g_row[x] & frei0r_rgba(0, 255, 0, 255))
+                            | (b_base[x - sx] & frei0r_rgba(0, 0, 255, 255))
+                            | (r_base[x + sx] & frei0r_rgba(255, 0, 0, 255));
             }
             else if (b_base)
             {
-                const uint32_t* __restrict__ b_ptr = b_base - sx;
                 for (int x = x_start; x < x_end; ++x)
-                    drow[x] = (g_row[x] & 0xFF00FF00u)
-                            | (b_ptr[x] & 0xFFFF0000u);
+                    drow[x] = (g_row[x] & frei0r_rgba(0, 255, 0, 255))
+                            | (b_base[x - sx] & frei0r_rgba(0, 0, 255, 255));
             }
             else if (r_base)
             {
-                const uint32_t* __restrict__ r_ptr = r_base + sx;
                 for (int x = x_start; x < x_end; ++x)
-                    drow[x] = (g_row[x] & 0xFF00FF00u)
-                            | (r_ptr[x] & 0xFF0000FFu);
+                    drow[x] = (g_row[x] & frei0r_rgba(0, 255, 0, 255))
+                            | (r_base[x + sx] & frei0r_rgba(255, 0, 0, 255));
             }
             else
             {
                 for (int x = x_start; x < x_end; ++x)
-                    drow[x] = g_row[x] & 0xFF00FF00u;
+                    drow[x] = g_row[x] & frei0r_rgba(0, 255, 0, 255);
             }
         }
 
         for (int x = x_end; x < w; ++x)
             rgbsplit_border_px(drow, g_row, b_base, r_base, x, w, sx);
     }
+    free(saved);
 }

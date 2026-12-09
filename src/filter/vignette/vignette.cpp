@@ -22,7 +22,7 @@
 #endif /* _MSC_VER */
 #include <cmath>
 #include <cstdint>
-#if defined(__SSE2__)
+#if (defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
 #include <emmintrin.h>
 #endif
 #include "frei0r.hpp"
@@ -90,12 +90,12 @@ public:
         }
 
         const unsigned int n = size;
-        const uint32_t* __restrict__ src = in;
-        uint32_t* __restrict__ dst = out;
-        const float* __restrict__ vig = m_vignette;
+        const uint32_t* src = in;
+        uint32_t* dst = out;
+        const float* vig = m_vignette;
 
         unsigned int i = 0;
-#if defined(__SSE2__)
+#if (defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
         const __m128i zero = _mm_setzero_si128();
         const __m128i alpha_mask = _mm_set1_epi32((int)0xFF000000u);
         const __m128i rgb_mask = _mm_set1_epi32(0x00FFFFFF);
@@ -135,9 +135,9 @@ public:
         unsigned char* dest = (unsigned char*)(dst + i);
         for (; i < n; i++) {
             float v = vig[i];
-            *dest++ = (unsigned char)(char)(v * *pixel++);
-            *dest++ = (unsigned char)(char)(v * *pixel++);
-            *dest++ = (unsigned char)(char)(v * *pixel++);
+            *dest++ = (unsigned char)(v * *pixel++);
+            *dest++ = (unsigned char)(v * *pixel++);
+            *dest++ = (unsigned char)(v * *pixel++);
             *dest++ = *pixel++;
         }
     }

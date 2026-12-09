@@ -29,6 +29,7 @@
 #include <assert.h>
 #include <math.h>
 #include "frei0r.h"
+#include "frei0r/rgba.h"
 #include "frei0r/math.h"
 
 #define SIGMOIDAL_BASE   2
@@ -89,7 +90,7 @@ static inline uint32_t blend_screen_px(uint32_t bl, uint32_t ba, uint32_t s2)
   uint32_t g = 255u - INT_MULT(inv_bl, 255u - g2, t1);
   uint32_t b = 255u - INT_MULT(inv_bl, 255u - b2, t2);
   uint32_t a = (ba < a2) ? ba : a2;
-  return r | (g << 8) | (b << 16) | (a << 24);
+  return frei0r_rgba(r, g, b, a);
 }
 
 static inline uint32_t blend_overlay_px(uint32_t bl, uint32_t ba, uint32_t s2)
@@ -104,7 +105,7 @@ static inline uint32_t blend_overlay_px(uint32_t bl, uint32_t ba, uint32_t s2)
   uint32_t g = INT_MULT(bl, bl + INT_MULT(2u * g2, inv_bl, tm1), t1);
   uint32_t b = INT_MULT(bl, bl + INT_MULT(2u * b2, inv_bl, tm2), t2);
   uint32_t a = (ba < a2) ? ba : a2;
-  return r | (g << 8) | (b << 16) | (a << 24);
+  return frei0r_rgba(r, g, b, a);
 }
 
 static inline uint32_t blend_add_px(uint32_t bl, uint32_t ba, uint32_t s2)
@@ -117,7 +118,7 @@ static inline uint32_t blend_add_px(uint32_t bl, uint32_t ba, uint32_t s2)
   uint32_t g = bl + g2; if (g > 255u) g = 255u;
   uint32_t b = bl + b2; if (b > 255u) b = 255u;
   uint32_t a = (ba < a2) ? ba : a2;
-  return r | (g << 8) | (b << 16) | (a << 24);
+  return frei0r_rgba(r, g, b, a);
 }
 
 static inline uint64_t fast_div_magic(unsigned int d)
@@ -134,17 +135,17 @@ static inline uint32_t blend_px_mode(int mode, uint32_t bl, uint32_t ba, uint32_
 
 static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned int k,
                               int mode,
-                              const uint8_t* __restrict__ la_buf,
-                              const uint32_t* __restrict__ inframe,
-                              uint32_t* __restrict__ outframe,
-                              uint32_t* __restrict__ col_sum)
+                              const uint8_t* la_buf,
+                              const uint32_t* inframe,
+                              uint32_t* outframe,
+                              uint32_t* col_sum)
 {
   const size_t row_elems = (size_t)width * 2;
   memset(col_sum, 0, row_elems * sizeof(uint32_t));
   const unsigned int init_y1 = (k + 1 < height) ? (k + 1) : height;
   for (unsigned int ry = 0; ry < init_y1; ++ry)
   {
-    const uint8_t* __restrict__ row = la_buf + (size_t)ry * row_elems;
+    const uint8_t* row = la_buf + (size_t)ry * row_elems;
     for (size_t i = 0; i < row_elems; ++i)
       col_sum[i] += row[i];
   }
@@ -160,10 +161,10 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
     {
       if (y > k)
       {
-        const uint8_t* __restrict__ old_row = la_buf + (size_t)(y - k - 1) * row_elems;
+        const uint8_t* old_row = la_buf + (size_t)(y - k - 1) * row_elems;
         if (y + k < height)
         {
-          const uint8_t* __restrict__ new_row = la_buf + (size_t)(y + k) * row_elems;
+          const uint8_t* new_row = la_buf + (size_t)(y + k) * row_elems;
           for (size_t i = 0; i < row_elems; ++i)
             col_sum[i] += (uint32_t)new_row[i] - (uint32_t)old_row[i];
         }
@@ -175,7 +176,7 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
       }
       else if (y + k < height)
       {
-        const uint8_t* __restrict__ new_row = la_buf + (size_t)(y + k) * row_elems;
+        const uint8_t* new_row = la_buf + (size_t)(y + k) * row_elems;
         for (size_t i = 0; i < row_elems; ++i)
           col_sum[i] += new_row[i];
       }
@@ -192,12 +193,12 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
       sa += col_sum[(size_t)cx * 2 + 1];
     }
 
-    const uint32_t* __restrict__ src_row = inframe + (size_t)y * width;
-    uint32_t* __restrict__ dst_row = outframe + (size_t)y * width;
+    const uint32_t* src_row = inframe + (size_t)y * width;
+    uint32_t* dst_row = outframe + (size_t)y * width;
 
     {
       unsigned int area = init_x1 * y_span;
-      dst_row[0] = blend_px_mode(mode, sl / area, sa / area, src_row[0]);
+      dst_row[0] = blend_px_mode(mode, sl / area, sa / area, frei0r_rgba_bits(src_row[0]));
     }
 
     for (unsigned int x = 1; x < x_mid_start; ++x)
@@ -209,14 +210,14 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
       }
       unsigned int x1 = (x + k + 1 < width) ? (x + k + 1) : width;
       unsigned int area = x1 * y_span;
-      dst_row[x] = blend_px_mode(mode, sl / area, sa / area, src_row[x]);
+      dst_row[x] = blend_px_mode(mode, sl / area, sa / area, frei0r_rgba_bits(src_row[x]));
     }
 
     if (x_mid_start < x_mid_end)
     {
       const unsigned int area = (2 * k + 1) * y_span;
-      const uint32_t* __restrict__ sub_c = col_sum + (size_t)(x_mid_start - k - 1) * 2;
-      const uint32_t* __restrict__ add_c = col_sum + (size_t)(x_mid_start + k) * 2;
+      const uint32_t* sub_c = col_sum + (size_t)(x_mid_start - k - 1) * 2;
+      const uint32_t* add_c = col_sum + (size_t)(x_mid_start + k) * 2;
       if (area <= 11000000u)
       {
         const uint64_t magic = fast_div_magic(area);
@@ -229,7 +230,7 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
             sub_c += 2; add_c += 2;
             uint32_t bl = (uint32_t)(((uint64_t)sl * magic) >> 55);
             uint32_t ba = (uint32_t)(((uint64_t)sa * magic) >> 55);
-            dst_row[x] = blend_screen_px(bl, ba, src_row[x]);
+            dst_row[x] = blend_screen_px(bl, ba, frei0r_rgba_bits(src_row[x]));
           }
         }
         else if (mode == 1)
@@ -241,7 +242,7 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
             sub_c += 2; add_c += 2;
             uint32_t bl = (uint32_t)(((uint64_t)sl * magic) >> 55);
             uint32_t ba = (uint32_t)(((uint64_t)sa * magic) >> 55);
-            dst_row[x] = blend_overlay_px(bl, ba, src_row[x]);
+            dst_row[x] = blend_overlay_px(bl, ba, frei0r_rgba_bits(src_row[x]));
           }
         }
         else
@@ -253,7 +254,7 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
             sub_c += 2; add_c += 2;
             uint32_t bl = (uint32_t)(((uint64_t)sl * magic) >> 55);
             uint32_t ba = (uint32_t)(((uint64_t)sa * magic) >> 55);
-            dst_row[x] = blend_add_px(bl, ba, src_row[x]);
+            dst_row[x] = blend_add_px(bl, ba, frei0r_rgba_bits(src_row[x]));
           }
         }
       }
@@ -264,7 +265,7 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
           sl += add_c[0] - sub_c[0];
           sa += add_c[1] - sub_c[1];
           sub_c += 2; add_c += 2;
-          dst_row[x] = blend_px_mode(mode, sl / area, sa / area, src_row[x]);
+          dst_row[x] = blend_px_mode(mode, sl / area, sa / area, frei0r_rgba_bits(src_row[x]));
         }
       }
     }
@@ -284,7 +285,7 @@ static void blur_and_blend_la(unsigned int width, unsigned int height, unsigned 
       unsigned int x0 = (x > k) ? (x - k) : 0;
       unsigned int x1 = (x + k + 1 < width) ? (x + k + 1) : width;
       unsigned int area = (x1 - x0) * y_span;
-      dst_row[x] = blend_px_mode(mode, sl / area, sa / area, src_row[x]);
+      dst_row[x] = blend_px_mode(mode, sl / area, sa / area, frei0r_rgba_bits(src_row[x]));
     }
   }
 }
@@ -339,7 +340,8 @@ void f0r_get_param_info(f0r_param_info_t* info, int param_index)
 f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 {
   softglow_instance_t* inst = (softglow_instance_t*)calloc(1, sizeof(*inst));
-  inst->width = width; 
+  if (!inst) return NULL;
+  inst->width = width;
   inst->height = height;
   inst->blur = 0.5;
   inst->blur_kernel = 0.0; /* Match original blur_construct() initial kernel */
@@ -349,6 +351,12 @@ f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
   inst->lut_valid = 0;
   inst->la_buf = (uint8_t*)malloc((size_t)width * height * 2);
   inst->col_sum = (uint32_t*)malloc((size_t)width * 2 * sizeof(uint32_t));
+  if (!inst->la_buf || !inst->col_sum) {
+    free(inst->la_buf);
+    free(inst->col_sum);
+    free(inst);
+    return NULL;
+  }
   return (f0r_instance_t)inst;
 }
 
@@ -386,7 +394,7 @@ void f0r_get_param_value(f0r_instance_t instance,
                          f0r_param_t param, int param_index)
 {
   softglow_instance_t* inst = (softglow_instance_t*)instance;
-  switch (param_index) 
+  switch (param_index)
   {
     case 0:
       *((double*)param) = inst->blur;
@@ -417,7 +425,7 @@ void f0r_update(f0r_instance_t instance, double time,
   {
     update_sigm_lut(inst);
   }
-  const uint8_t* __restrict__ lut = inst->sigm_lut;
+  const uint8_t* lut = inst->sigm_lut;
 
   int mode;
   if (inst->blendtype <= 0.33) mode = 0;
@@ -430,13 +438,13 @@ void f0r_update(f0r_instance_t instance, double time,
   if (k == 0)
   {
     /* Single-pass fused luma + sigmoid LUT + blend (no intermediate buffer) */
-    const uint32_t* __restrict__ src = inframe;
-    uint32_t* __restrict__ dst = outframe;
+    const uint32_t* src = inframe;
+    uint32_t* dst = outframe;
     if (mode == 0)
     {
       for (size_t i = 0; i < len; ++i)
       {
-        uint32_t px = src[i];
+        uint32_t px = frei0r_rgba_bits(src[i]);
         uint8_t luma = lut[rgb_to_luma_int(px & 0xFFu, (px >> 8) & 0xFFu, (px >> 16) & 0xFFu)];
         dst[i] = blend_screen_px(luma, px >> 24, px);
       }
@@ -445,7 +453,7 @@ void f0r_update(f0r_instance_t instance, double time,
     {
       for (size_t i = 0; i < len; ++i)
       {
-        uint32_t px = src[i];
+        uint32_t px = frei0r_rgba_bits(src[i]);
         uint8_t luma = lut[rgb_to_luma_int(px & 0xFFu, (px >> 8) & 0xFFu, (px >> 16) & 0xFFu)];
         dst[i] = blend_overlay_px(luma, px >> 24, px);
       }
@@ -454,7 +462,7 @@ void f0r_update(f0r_instance_t instance, double time,
     {
       for (size_t i = 0; i < len; ++i)
       {
-        uint32_t px = src[i];
+        uint32_t px = frei0r_rgba_bits(src[i]);
         uint8_t luma = lut[rgb_to_luma_int(px & 0xFFu, (px >> 8) & 0xFFu, (px >> 16) & 0xFFu)];
         dst[i] = blend_add_px(luma, px >> 24, px);
       }
@@ -463,11 +471,11 @@ void f0r_update(f0r_instance_t instance, double time,
   }
 
   /* Pass 1: extract packed [sigm_luma, alpha] */
-  const uint32_t* __restrict__ src = inframe;
-  uint8_t* __restrict__ la = inst->la_buf;
+  const uint32_t* src = inframe;
+  uint8_t* la = inst->la_buf;
   for (size_t i = 0; i < len; ++i)
   {
-    uint32_t px = src[i];
+    uint32_t px = frei0r_rgba_bits(src[i]);
     la[i * 2] = lut[rgb_to_luma_int(px & 0xFFu, (px >> 8) & 0xFFu, (px >> 16) & 0xFFu)];
     la[i * 2 + 1] = (uint8_t)(px >> 24);
   }

@@ -50,62 +50,22 @@ typedef struct squareblur_instance
 /* Updates the summed area table in a single pass per row. */
 static void update_summed_area_table(squareblur_instance_t *inst, const uint32_t *src)
 {
-  const unsigned char *restrict iter_data = (const unsigned char *)src;
-  uint32_t *restrict iter_mem = inst->mem;
-  unsigned int x, y;
-
-  unsigned int width = inst->width + 1;
-  unsigned int height = inst->height + 1;
-  size_t row_width = (size_t)SIZE_RGBA * width;
-
-  /* Process first row (all zeros). */
-  memset(iter_mem, 0, row_width * sizeof(uint32_t));
-  iter_mem += row_width;
-
-  if (height >= 2)
+  const unsigned char *pixel = (const unsigned char *)src;
+  size_t stride = ((size_t)inst->width + 1) * SIZE_RGBA;
+  uint32_t *previous = inst->mem;
+  memset(previous, 0, stride * sizeof(*previous));
+  for (unsigned int y = 0; y < inst->height; ++y)
   {
-    /* Process second row. */
-    uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-    iter_mem[0] = 0; iter_mem[1] = 0; iter_mem[2] = 0; iter_mem[3] = 0;
-    uint32_t *restrict dst_row = iter_mem + SIZE_RGBA;
-    for (x = 1; x < width; ++x)
-    {
-      a0 += iter_data[0];
-      a1 += iter_data[1];
-      a2 += iter_data[2];
-      a3 += iter_data[3];
-      dst_row[0] = a0;
-      dst_row[1] = a1;
-      dst_row[2] = a2;
-      dst_row[3] = a3;
-      dst_row += SIZE_RGBA;
-      iter_data += SIZE_RGBA;
-    }
-    iter_mem += row_width;
-
-    /* Process remaining rows in a single fused pass (no separate memcpy). */
-    for (y = 2; y < height; ++y)
-    {
-      const uint32_t *restrict prev_row = iter_mem - row_width + SIZE_RGBA;
-      uint32_t *restrict cur_row = iter_mem + SIZE_RGBA;
-      a0 = 0; a1 = 0; a2 = 0; a3 = 0;
-      iter_mem[0] = 0; iter_mem[1] = 0; iter_mem[2] = 0; iter_mem[3] = 0;
-      for (x = 1; x < width; ++x)
+    uint32_t sums[SIZE_RGBA] = {0};
+    uint32_t *row = previous + stride;
+    memset(row, 0, SIZE_RGBA * sizeof(*row));
+    for (size_t i = SIZE_RGBA; i < stride; i += SIZE_RGBA)
+      for (unsigned int c = 0; c < SIZE_RGBA; ++c)
       {
-        a0 += iter_data[0];
-        a1 += iter_data[1];
-        a2 += iter_data[2];
-        a3 += iter_data[3];
-        cur_row[0] = prev_row[0] + a0;
-        cur_row[1] = prev_row[1] + a1;
-        cur_row[2] = prev_row[2] + a2;
-        cur_row[3] = prev_row[3] + a3;
-        cur_row += SIZE_RGBA;
-        prev_row += SIZE_RGBA;
-        iter_data += SIZE_RGBA;
+        sums[c] += *pixel++;
+        row[i+c] = previous[i+c] + sums[c];
       }
-      iter_mem += row_width;
-    }
+    previous = row;
   }
 }
 
@@ -178,9 +138,9 @@ static inline uint64_t blur_inv_area(unsigned int area)
   return ((1ULL << 55) + (uint64_t)area - 1ULL) / (uint64_t)area;
 }
 
-static inline void blur_box_pixel(unsigned char *restrict dst,
-                                  const uint32_t *restrict row0,
-                                  const uint32_t *restrict row1,
+static inline void blur_box_pixel(unsigned char *dst,
+                                  const uint32_t *row0,
+                                  const uint32_t *row1,
                                   unsigned int x0, unsigned int x1,
                                   unsigned int area, uint64_t inv, int use_inv)
 {
@@ -224,13 +184,14 @@ static void blur_update(f0r_instance_t instance, double time,
   if (kernel_size == 0)
   {
     /* No blur, just copy image. */
-    memcpy(outframe, inframe, (size_t)width * height * sizeof(uint32_t));
+    if (outframe != inframe)
+      memcpy(outframe, inframe, (size_t)width * height * sizeof(uint32_t));
     return;
   }
 
   assert(inst->mem);
-  unsigned char *restrict dst = (unsigned char *)outframe;
-  const uint32_t *restrict mem = inst->mem;
+  unsigned char *dst = (unsigned char *)outframe;
+  const uint32_t *mem = inst->mem;
 
   /* Compute the summed area table. */
   update_summed_area_table(inst, inframe);
@@ -245,8 +206,8 @@ static void blur_update(f0r_instance_t instance, double time,
     unsigned int y0 = (y > kernel_size) ? (y - kernel_size) : 0;
     unsigned int y1 = (y + kernel_size + 1 < height) ? (y + kernel_size + 1) : height;
     unsigned int dy = y1 - y0;
-    const uint32_t *restrict row0 = mem + (size_t)y0 * acc_row_stride;
-    const uint32_t *restrict row1 = mem + (size_t)y1 * acc_row_stride;
+    const uint32_t *row0 = mem + (size_t)y0 * acc_row_stride;
+    const uint32_t *row1 = mem + (size_t)y1 * acc_row_stride;
 
     /* Left border */
     for (unsigned int x = 0; x < x_start; ++x)
@@ -267,10 +228,10 @@ static void blur_update(f0r_instance_t instance, double time,
       if (area <= 11000000u)
       {
         uint64_t inv = blur_inv_area(area);
-        const uint32_t *restrict p11 = row1 + (size_t)(x_start + kernel_size + 1) * SIZE_RGBA;
-        const uint32_t *restrict p10 = row1 + (size_t)(x_start - kernel_size) * SIZE_RGBA;
-        const uint32_t *restrict p01 = row0 + (size_t)(x_start + kernel_size + 1) * SIZE_RGBA;
-        const uint32_t *restrict p00 = row0 + (size_t)(x_start - kernel_size) * SIZE_RGBA;
+        const uint32_t *p11 = row1 + (size_t)(x_start + kernel_size + 1) * SIZE_RGBA;
+        const uint32_t *p10 = row1 + (size_t)(x_start - kernel_size) * SIZE_RGBA;
+        const uint32_t *p01 = row0 + (size_t)(x_start + kernel_size + 1) * SIZE_RGBA;
+        const uint32_t *p00 = row0 + (size_t)(x_start - kernel_size) * SIZE_RGBA;
         size_t count = (size_t)(x_end - x_start) * SIZE_RGBA;
         for (size_t i = 0; i < count; ++i)
         {

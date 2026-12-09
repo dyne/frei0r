@@ -33,6 +33,24 @@ Copyright (C) 2010  Marko Cebokli    http://lea.hamradio.si/~s57uuu
 #include <emmintrin.h>
 #endif
 
+/* Canonical RGBA word assembled from stored bytes, independent of host order.
+ * SIMD below is guarded for the x86 instruction set; its lanes use this order. */
+static inline uint32_t rgba_load(const uint32_t *pixel)
+{
+    const uint8_t *p = (const uint8_t *)pixel;
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static inline void rgba_store(uint32_t *pixel, uint32_t value)
+{
+    uint8_t *p = (uint8_t *)pixel;
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
 typedef struct
 {
 int h;
@@ -65,11 +83,11 @@ float half_wd = wd / 2.0f;
 float range = in->max - in->min;
 for (i=0;i<in->h;i++)
 	{
-	float row_base = (i-in->h/2)*ct - po;
 	uint8_t *row = in->gr8 + (size_t)i * in->w;
 	for (j=0;j<in->w;j++)
 		{
-		d=row_base+(j-in->w/2)*st;
+		// Preserve the original intermediate rounding before alpha truncation.
+		d=(i-in->h/2)*ct+(j-in->w/2)*st-po;
 		if (fabsf(d)>half_wd)
 			{
 			if (d>0.0f)
@@ -300,7 +318,7 @@ switch (in->op)
 		}
 #endif
 		for (; i < n; i++)
-			outframe[i] = (inframe[i] & 0x00FFFFFFu) | ((uint32_t)gr[i] << 24);
+			rgba_store(outframe + i, (rgba_load(inframe + i) & 0x00FFFFFFu) | ((uint32_t)gr[i] << 24));
 		break;
 	case 1:		//max
 #if defined(__SSE2__)
@@ -315,9 +333,9 @@ switch (in->op)
 		}
 #endif
 		for (; i < n; i++) {
-			uint32_t a1 = inframe[i] >> 24;
+			uint32_t a1 = rgba_load(inframe + i) >> 24;
 			uint32_t a2 = gr[i];
-			outframe[i] = (inframe[i] & 0x00FFFFFFu) | (((a1 > a2) ? a1 : a2) << 24);
+			rgba_store(outframe + i, (rgba_load(inframe + i) & 0x00FFFFFFu) | (((a1 > a2) ? a1 : a2) << 24));
 		}
 		break;
 	case 2:		//min
@@ -333,9 +351,9 @@ switch (in->op)
 		}
 #endif
 		for (; i < n; i++) {
-			uint32_t a1 = inframe[i] >> 24;
+			uint32_t a1 = rgba_load(inframe + i) >> 24;
 			uint32_t a2 = gr[i];
-			outframe[i] = (inframe[i] & 0x00FFFFFFu) | (((a1 < a2) ? a1 : a2) << 24);
+			rgba_store(outframe + i, (rgba_load(inframe + i) & 0x00FFFFFFu) | (((a1 < a2) ? a1 : a2) << 24));
 		}
 		break;
 	case 3:		//add
@@ -351,9 +369,9 @@ switch (in->op)
 		}
 #endif
 		for (; i < n; i++) {
-			uint32_t t = (inframe[i] >> 24) + gr[i];
+			uint32_t t = (rgba_load(inframe + i) >> 24) + gr[i];
 			if (t > 255u) t = 255u;
-			outframe[i] = (inframe[i] & 0x00FFFFFFu) | (t << 24);
+			rgba_store(outframe + i, (rgba_load(inframe + i) & 0x00FFFFFFu) | (t << 24));
 		}
 		break;
 	case 4:		//subtract
@@ -369,10 +387,10 @@ switch (in->op)
 		}
 #endif
 		for (; i < n; i++) {
-			uint32_t a1 = inframe[i] >> 24;
+			uint32_t a1 = rgba_load(inframe + i) >> 24;
 			uint32_t a2 = gr[i];
 			uint32_t t = (a1 > a2) ? (a1 - a2) : 0u;
-			outframe[i] = (inframe[i] & 0x00FFFFFFu) | (t << 24);
+			rgba_store(outframe + i, (rgba_load(inframe + i) & 0x00FFFFFFu) | (t << 24));
 		}
 		break;
 	default:

@@ -20,9 +20,7 @@
 #include <stdlib.h>
 #include <assert.h>
 
-#if defined(__SSE2__)
-#include <emmintrin.h>
-#endif
+#include "../mixer_sse2.h"
 
 #include "frei0r.h"
 #include "frei0r/math.h"
@@ -91,12 +89,12 @@ void f0r_update2(f0r_instance_t instance,
   composition_instance_t* inst = (composition_instance_t*)instance;
   const size_t total_bytes = (size_t)inst->width * inst->height * 4;
 
-  const unsigned char* __restrict__ ps1 = (const unsigned char*)inframe2;
-  const unsigned char* __restrict__ ps2 = (const unsigned char*)inframe1;
-  unsigned char* __restrict__ pd = (unsigned char*)outframe;
+  const unsigned char* ps1 = (const unsigned char*)inframe2;
+  const unsigned char* ps2 = (const unsigned char*)inframe1;
+  unsigned char* pd = (unsigned char*)outframe;
   size_t i = 0;
 
-#if defined(__SSE2__)
+#ifdef FREI0R_MIXER_SSE2
   const __m128i zero = _mm_setzero_si128();
   const __m128i alpha_mask = _mm_set1_epi32((int)0xFF000000u);
 
@@ -149,3 +147,5 @@ void f0r_update2(f0r_instance_t instance,
     pd[i + 3] = CLAMP0255(ps1[i + 3] + ps2[i + 3]);
   }
 }
+
+

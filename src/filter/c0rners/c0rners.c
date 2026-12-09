@@ -55,6 +55,7 @@ typedef struct
 
 	interpp interp;
 	float *map;
+	uint32_t *scratch;
 	unsigned char *amap;
 	int mapIsDirty;
 } inst;
@@ -425,55 +426,20 @@ static void make_alphamap(unsigned char *amap, tocka2 vog[], int wo, int ho, flo
 }
 
 //-------------------------------------------------------
-static void apply_alphamap(uint32_t* frame, int w, int h, unsigned char *amap, int operation)
+static void apply_alphamap(uint32_t *frame, int w, int h, const unsigned char *amap, int operation)
 {
-	int i, length;
-	uint32_t t;
-        length = w * h;
-
-        switch (operation)
-        {
-        case 0:         //write on clear
-            for (i=0;i<length;i++)
-            {
-                t=((uint32_t)amap[i])<<24;
-                frame[i] = (frame[i]&0x00FFFFFF) | t;
-            }
-            break;
-        case 1:         //max
-            for (i=0;i<length;i++)
-            {
-                t=((uint32_t)amap[i])<<24;
-                frame[i] = (frame[i]&0x00FFFFFF) | MAX(frame[i]&0xFF000000, t);
-            }
-            break;
-        case 2:         //min
-            for (i=0;i<length;i++)
-            {
-                t=((uint32_t)amap[i])<<24;
-                frame[i] = (frame[i]&0x00FFFFFF) | MIN(frame[i]&0xFF000000, t);
-            }
-            break;
-        case 3:         //add
-            for (i=0;i<length;i++)
-            {
-                t=((uint32_t)amap[i])<<24;
-                t=((frame[i]&0xFF000000)>>1)+(t>>1);
-                t = (t>0x7F800000) ? 0xFF000000 : t<<1;
-                frame[i] = (frame[i]&0x00FFFFFF) | t;
-            }
-            break;
-        case 4:         //subtract
-            for (i=0;i<length;i++)
-            {
-                t=((uint32_t)amap[i])<<24;
-                t= ((frame[i]&0xFF000000)>t) ? (frame[i]&0xFF000000)-t : 0;
-                frame[i] = (frame[i]&0x00FFFFFF) | t;
-            }
-            break;
-        default:
-            break;
+    unsigned char *pixel = (unsigned char *)frame;
+    for (int i = 0; i < w * h; ++i, pixel += 4) {
+        int alpha = pixel[3];
+        int mask = amap[i];
+        switch (operation) {
+        case 0: pixel[3] = mask; break;
+        case 1: pixel[3] = MAX(alpha, mask); break;
+        case 2: pixel[3] = MIN(alpha, mask); break;
+        case 3: pixel[3] = MIN(alpha + mask, 255); break;
+        case 4: pixel[3] = MAX(alpha - mask, 0); break;
         }
+    }
 }
 
 // ------------------------------------------------ ---------------
@@ -790,6 +756,7 @@ f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 	inst *in;
 
 	in=(inst*)calloc(1, sizeof(inst));
+	if (!in) return NULL;
 	in->w=width;
 	in->h=height;
 	in->x1=0.333333;
@@ -810,6 +777,14 @@ f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 
 	in->map=(float*)calloc(1, sizeof(float)*(in->w*in->h*2+2));
 	in->amap=(unsigned char*)calloc(1, sizeof(char)*(in->w*in->h*2+2));
+	in->scratch = (uint32_t*)malloc((size_t)width * height * sizeof(uint32_t));
+	if (!in->scratch || !in->map || !in->amap) {
+		free(in->scratch);
+		free(in->map);
+		free(in->amap);
+		free(in);
+		return NULL;
+	}
 	in->interp=set_intp(*in);
 	in->mapIsDirty=1;
 
@@ -823,6 +798,7 @@ void f0r_destruct(f0r_instance_t instance)
 
 	p=(inst*)instance;
 
+	free(p->scratch);
 	free(p->map);
 	free(p->amap);
 	free(instance);
@@ -1044,7 +1020,7 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
             EQUIVALENT_FLOATS(p->stretchx, 0.5f) &&
             EQUIVALENT_FLOATS(p->stretchy, 0.5f))))
     {
-        memcpy(outframe, inframe, p->w * p->h * 4);
+        if (outframe != inframe) memcpy(outframe, inframe, p->w * p->h * 4);
         return;
     }
             
@@ -1067,6 +1043,10 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
 	//if (p->transb==0) bkgr=0xFF000000; else bkgr=0;
 	bkgr=0xFF000000;
 
+	if (outframe == inframe) {
+		memcpy(p->scratch, inframe, (size_t)p->w * p->h * sizeof(*inframe));
+		inframe = p->scratch;
+	}
 	remap32(p->w, p->h, p->w, p->h, (unsigned char*) inframe, (unsigned char *) outframe, p->map, bkgr, p->interp);
 
 	if (p->transb!=0)

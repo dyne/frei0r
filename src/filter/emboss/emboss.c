@@ -33,6 +33,7 @@
 
 #include "frei0r.h"
 #include "frei0r/math.h"
+#include "frei0r/rgba.h"
 
 static const double PI = 3.14159;
 static double pixelScale = 255.9;
@@ -93,12 +94,14 @@ void f0r_get_param_info(f0r_param_info_t* info, int param_index)
 f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 {
   emboss_instance_t* inst = (emboss_instance_t*)calloc(1, sizeof(*inst));
-  inst->width = width; 
+  if (!inst) return NULL;
+  inst->width = width;
   inst->height = height;
   inst->azimuth = 135.0 / 360.0; //input range 0 - 1 will be interpreted as angle 0 - 360
   inst->elevation = 30.0 / 90.0;//input range 0 - 1 will be interpreted as lighness value 0 - 90
   inst->width45 = 10.0 / 40.0;//input range 0 - 1 will be interpreted as bump height value 1 - 40
   inst->bumpPixels = (unsigned char*)malloc((size_t)width * height);
+  if (!inst->bumpPixels) { free(inst); return NULL; }
   return (f0r_instance_t)inst;
 }
 
@@ -167,7 +170,7 @@ void f0r_update(f0r_instance_t instance, double time,
   widthInput = CLAMP(widthInput, 1.0, 40.0);
 
   // Convert to filter input values
-  double azimuth = azimuthInput * PI / 180.0; 
+  double azimuth = azimuthInput * PI / 180.0;
   double elevation = elevationInput * PI / 180.0;
   double width45 = widthInput;
 
@@ -204,7 +207,7 @@ void f0r_update(f0r_instance_t instance, double time,
 #endif
   for (; idx < len; idx++)
   {
-    uint32_t px = inframe[idx];
+    uint32_t px = frei0r_rgba_bits(inframe[idx]);
     unsigned int sum = (px & 0xFFu) + ((px >> 8) & 0xFFu) + ((px >> 16) & 0xFFu);
     bumpPixels[idx] = (unsigned char)((sum * 0x5556u) >> 16);
   }
@@ -219,7 +222,6 @@ void f0r_update(f0r_instance_t instance, double time,
   int NzLz = Nz * Lz;
 
   unsigned char background = (unsigned char)Lz;
-  uint32_t bg_rgb = (uint32_t)background * 0x00010101u;
 
   int width = (int)inst->width;
   int height = (int)inst->height;
@@ -235,7 +237,8 @@ void f0r_update(f0r_instance_t instance, double time,
       int x;
       for (x = 0; x < width; x++)
       {
-        out_row[x] = bg_rgb | (in_row[x] & 0xFF000000u);
+        out_row[x] = frei0r_rgba(background, background, background,
+                               ((const unsigned char *)&in_row[x])[3]);
       }
       continue;
     }
@@ -244,7 +247,8 @@ void f0r_update(f0r_instance_t instance, double time,
     const unsigned char *r1 = r0 + width;
     const unsigned char *r2 = r1 + width;
 
-    out_row[0] = bg_rgb | (in_row[0] & 0xFF000000u);
+    out_row[0] = frei0r_rgba(background, background, background,
+                           ((const unsigned char *)&in_row[0])[3]);
 
     int x = 1;
 #if defined(__SSE2__)
@@ -296,12 +300,14 @@ void f0r_update(f0r_instance_t instance, double time,
       else
         shade = (unsigned char)(int)(NdotL / sqrt((double)(Nx * Nx + Ny * Ny + Nz2)));
 
-      out_row[x] = ((uint32_t)shade * 0x00010101u) | (in_row[x] & 0xFF000000u);
+      out_row[x] = frei0r_rgba(shade, shade, shade,
+                             ((const unsigned char *)&in_row[x])[3]);
     }
 
     for (; x < width; x++)
     {
-      out_row[x] = bg_rgb | (in_row[x] & 0xFF000000u);
+      out_row[x] = frei0r_rgba(background, background, background,
+                             ((const unsigned char *)&in_row[x])[3]);
     }
   }
 }

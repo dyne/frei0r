@@ -693,6 +693,11 @@ in->pf=in->cf;
 in->cf=in->nf;
 in->nf=tmpp;
 
+/* The current input is already saved by the history rotation. Read that copy
+ * for an aliased output, so SIMD groups cannot consume earlier output pixels.
+ * Spatial borders retain the caller's existing output bytes, as before. */
+if (inframe == outframe) inframe = in->nnf;
+
 cin=(uint8_t*)inframe;
 cout=(uint8_t*)outframe;
 

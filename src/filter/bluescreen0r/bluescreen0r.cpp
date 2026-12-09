@@ -47,10 +47,10 @@ private:
 	uint32_t r256,g256,b256;
 	
 	// returns the distance to 'color', but does not normalize
-	inline uint32_t distance(uint32_t pixel, int r_ref, int g_ref, int b_ref) const {
-		int tb = (int)((pixel & 0x00FF0000u) >> 16) - b_ref;
-		int tg = (int)((pixel & 0x0000FF00u) >> 8)  - g_ref;
-		int tr = (int)(pixel & 0x000000FFu)         - r_ref;
+	inline uint32_t distance(const unsigned char* pixel, int r_ref, int g_ref, int b_ref) const {
+		int tb = (int)pixel[2] - b_ref;
+		int tg = (int)pixel[1] - g_ref;
+		int tr = (int)pixel[0] - r_ref;
 		return (uint32_t)(tb * tb + tg * tg + tr * tr);
 	}
 public:
@@ -154,16 +154,22 @@ public:
 #endif
 
 		for (; i < len; ++i) {
-			uint32_t p = in[i];
+			const unsigned char* p = reinterpret_cast<const unsigned char*>(in + i);
+			unsigned char* dst = reinterpret_cast<unsigned char*>(out + i);
 			uint32_t d = distance(p, r_ref, g_ref, b_ref);
-			unsigned char a = (unsigned char)(p >> 24);
+			unsigned char a = p[3];
 			if (d < distInt) {
 				a = 0;
 				if (d > distInt2) {
 					a = (unsigned char)(256u * (d - distInt2) / distInt2);
 				}
 			}
-			out[i] = (p & 0x00FFFFFFu) | (((uint32_t)a << 24) ^ alpha_xor);
+			// RGBA8888 always stores alpha at byte 3, independent of byte order.
+			// Compute it before writing, so input and output may be identical.
+			dst[0] = p[0];
+			dst[1] = p[1];
+			dst[2] = p[2];
+			dst[3] = invert ? 255 - a : a;
 		}
 	}
 };

@@ -18,6 +18,7 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include <assert.h>
 
@@ -34,6 +35,7 @@ typedef struct lenscorrection_instance
   double correctionnearedges;
   double brightness;
   int32_t *map;
+	uint32_t *scratch;
   int map_dirty;
 } lenscorrection_instance_t;
 
@@ -126,6 +128,13 @@ void f0r_get_param_info(f0r_param_info_t* info, int param_index)
 f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 {
   lenscorrection_instance_t* inst = (lenscorrection_instance_t*)calloc(1, sizeof(*inst));
+  if (!inst) return NULL;
+  if (!width || !height || width > INT32_MAX / height ||
+    (size_t)width * height > SIZE_MAX / sizeof(uint32_t)) {
+    free(inst);
+    return NULL;
+  }
+
   inst->width = width; inst->height = height;
 
   inst->xcenter = 0.5;
@@ -134,6 +143,14 @@ f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
   inst->correctionnearedges = 0.5;
   inst->brightness = 0.5;
   inst->map = (int32_t*)malloc((size_t)width * height * sizeof(int32_t));
+  inst->scratch = (uint32_t*)malloc((size_t)width * height * sizeof(uint32_t));
+  if (!inst->map || !inst->scratch) {
+    free(inst->map);
+    free(inst->scratch);
+    free(inst);
+    return NULL;
+  }
+
   inst->map_dirty = 1;
   return (f0r_instance_t)inst;
 }
@@ -141,6 +158,7 @@ f0r_instance_t f0r_construct(unsigned int width, unsigned int height)
 void f0r_destruct(f0r_instance_t instance)
 {
   lenscorrection_instance_t* inst = (lenscorrection_instance_t*)instance;
+  free(inst->scratch);
   free(inst->map);
   free(instance);
 }
@@ -149,31 +167,20 @@ void f0r_set_param_value(f0r_instance_t instance,
 		f0r_param_t param, int param_index)
 {
 	assert(instance);
-	lenscorrection_instance_t* inst = (lenscorrection_instance_t*)instance;
-
-	switch(param_index)
-	{
-		double val;
-		case 0:
-			val = *((double*)param);
-			if (val != inst->xcenter) { inst->xcenter = val; inst->map_dirty = 1; }
-			break;
-		case 1:
-			val = *((double*)param);
-			if (val != inst->ycenter) { inst->ycenter = val; inst->map_dirty = 1; }
-			break;
-		case 2:
-			val = *((double*)param);
-			if (val != inst->correctionnearcenter) { inst->correctionnearcenter = val; inst->map_dirty = 1; }
-			break;
-		case 3:
-			val = *((double*)param);
-			if (val != inst->correctionnearedges) { inst->correctionnearedges = val; inst->map_dirty = 1; }
-			break;
-		case 4:
-			val = *((double*)param);
-			inst->brightness = val;
-			break;
+	lenscorrection_instance_t *inst = (lenscorrection_instance_t*)instance;
+	double *setting;
+	switch (param_index) {
+	case 0: setting = &inst->xcenter; break;
+	case 1: setting = &inst->ycenter; break;
+	case 2: setting = &inst->correctionnearcenter; break;
+	case 3: setting = &inst->correctionnearedges; break;
+	case 4: inst->brightness = *(double*)param; return;
+	default: return;
+	}
+	double value = *(double*)param;
+	if (*setting != value) {
+		*setting = value;
+		inst->map_dirty = 1;
 	}
 }
 
@@ -214,6 +221,10 @@ void f0r_update(f0r_instance_t instance, double time,
 	}
 
 	size_t len = (size_t)inst->width * inst->height;
+	if (inframe == outframe) {
+		memcpy(inst->scratch, inframe, len * sizeof(*inframe));
+		inframe = inst->scratch;
+	}
 	const int32_t *map = inst->map;
 	size_t i;
 	for (i = 0; i < len; i++) {

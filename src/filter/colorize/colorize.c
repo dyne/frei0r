@@ -51,6 +51,81 @@ typedef struct colorize_instance
   double lightness;
 } colorize_instance_t;
 
+#ifndef COLORIZE_USE_SSE2
+#define GIMP_RGB_LUMINANCE(r,g,b) ((r) * GIMP_RGB_LUMINANCE_RED   + \
+                                   (g) * GIMP_RGB_LUMINANCE_GREEN + \
+                                   (b) * GIMP_RGB_LUMINANCE_BLUE)
+
+typedef struct _GimpRGB  GimpRGB;
+typedef struct _GimpHSL  GimpHSL;
+
+struct _GimpRGB
+{
+  double r, g, b, a;
+};
+
+struct _GimpHSL
+{
+  double h, s, l, a;
+};
+
+static inline double
+gimp_hsl_value (double n1,
+                double n2,
+                double hue)
+{
+  double val;
+
+  if (hue > 6.0)
+    hue -= 6.0;
+  else if (hue < 0.0)
+    hue += 6.0;
+
+  if (hue < 1.0)
+    val = n1 + (n2 - n1) * hue;
+  else if (hue < 3.0)
+    val = n2;
+  else if (hue < 4.0)
+    val = n1 + (n2 - n1) * (4.0 - hue);
+  else
+    val = n1;
+
+  return val;
+}
+
+static inline void
+gimp_hsl_to_rgb (const GimpHSL *hsl,
+                 GimpRGB       *rgb)
+{
+  if (hsl->s == 0)
+    {
+      /*  achromatic case  */
+      rgb->r = hsl->l;
+      rgb->g = hsl->l;
+      rgb->b = hsl->l;
+    }
+  else
+    {
+      double m1, m2;
+
+      if (hsl->l <= 0.5)
+        m2 = hsl->l * (1.0 + hsl->s);
+      else
+        m2 = hsl->l + hsl->s - hsl->l * hsl->s;
+
+      m1 = 2.0 * hsl->l - m2;
+
+      rgb->r = gimp_hsl_value (m1, m2, hsl->h * 6.0 + 2.0);
+      rgb->g = gimp_hsl_value (m1, m2, hsl->h * 6.0);
+      rgb->b = gimp_hsl_value (m1, m2, hsl->h * 6.0 - 2.0);
+    }
+
+  rgb->a = hsl->a;
+}
+
+
+#endif
+
 static double lum_r_lut[256];
 static double lum_g_lut[256];
 static double lum_b_lut[256];
@@ -243,9 +318,10 @@ colorize_sse2_perm(const uint32_t* inframe, uint32_t* outframe, unsigned int len
       __m128i ilp = _mm_sll_epi32(_mm_and_si128(_mm_cvttpd_epi32(_mm_mul_pd(vl, v_255)), v_ff), v_sh_lerp);
       __m128i rgb = _mm_or_si128(_mm_or_si128(im1, im2), ilp);
 
-      uint64_t pair = (uint64_t)_mm_cvtsi128_si64(rgb);
-      outframe[i]     = (uint32_t)pair | (p0 & 0xff000000u);
-      outframe[i + 1] = (uint32_t)(pair >> 32) | (p1 & 0xff000000u);
+      uint32_t pair[2];
+      _mm_storel_epi64((__m128i*)pair, rgb);
+      outframe[i]     = pair[0] | (p0 & 0xff000000u);
+      outframe[i + 1] = pair[1] | (p1 & 0xff000000u);
     }
   }
   else
@@ -273,9 +349,10 @@ colorize_sse2_perm(const uint32_t* inframe, uint32_t* outframe, unsigned int len
       __m128i ilp = _mm_sll_epi32(_mm_and_si128(_mm_cvttpd_epi32(_mm_mul_pd(vl, v_255)), v_ff), v_sh_lerp);
       __m128i rgb = _mm_or_si128(_mm_or_si128(im1, im2), ilp);
 
-      uint64_t pair = (uint64_t)_mm_cvtsi128_si64(rgb);
-      outframe[i]     = (uint32_t)pair | (p0 & 0xff000000u);
-      outframe[i + 1] = (uint32_t)(pair >> 32) | (p1 & 0xff000000u);
+      uint32_t pair[2];
+      _mm_storel_epi64((__m128i*)pair, rgb);
+      outframe[i]     = pair[0] | (p0 & 0xff000000u);
+      outframe[i + 1] = pair[1] | (p1 & 0xff000000u);
     }
   }
 }
@@ -284,6 +361,8 @@ colorize_sse2_perm(const uint32_t* inframe, uint32_t* outframe, unsigned int len
 void f0r_update(f0r_instance_t instance, double time,
                 const uint32_t* inframe, uint32_t* outframe)
 {
+#ifdef COLORIZE_USE_SSE2
+
   (void)time;
   assert(instance);
   colorize_instance_t* inst = (colorize_instance_t*)instance;
@@ -360,4 +439,49 @@ void f0r_update(f0r_instance_t instance, double time,
     unsigned char ob_ = (unsigned char)(vb * 255.0);
     outframe[i] = (uint32_t)or_ | ((uint32_t)og_ << 8) | ((uint32_t)ob_ << 16) | (p & 0xff000000u);
   }
+
+#else
+
+  assert(instance);
+  colorize_instance_t* inst = (colorize_instance_t*)instance;
+  unsigned int len = inst->width * inst->height;
+  
+  GimpHSL hsl;
+  GimpRGB rgb;
+
+  hsl.h = inst->hue;
+  hsl.s = inst->saturation;
+
+  double lightness = inst->lightness - 0.5;
+
+  unsigned char* dst = (unsigned char*)outframe;
+  const unsigned char* src = (unsigned char*)inframe;
+  double lum, r, g, b = 0;
+  while (len--)
+  {
+    r = *src++ / 255.0;
+    g = *src++ / 255.0;
+    b = *src++ / 255.0;
+
+    lum = GIMP_RGB_LUMINANCE (r, g, b);
+
+    if (lightness > 0)
+    {
+      lum = lum * (1.0 - lightness);
+      lum += 1.0 - (1.0 - lightness);
+    }
+    else if (lightness < 0)
+    {
+      lum = lum * (lightness + 1.0);
+    }
+
+    hsl.l = lum;
+    gimp_hsl_to_rgb (&hsl, &rgb);
+
+    *dst++ = (unsigned char) (rgb.r * 255.0);
+    *dst++ = (unsigned char) (rgb.g * 255.0);
+    *dst++ = (unsigned char) (rgb.b * 255.0);
+    *dst++ = *src++;//copy alpha
+  }
+#endif
 }

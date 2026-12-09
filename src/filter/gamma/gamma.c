@@ -18,6 +18,7 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include <assert.h>
 
@@ -49,10 +50,13 @@ static void update_lut(gamma_instance_t *inst)
     lut[i] = CLAMP0255( ROUND(255.0 * pow( (double)i / 255.0, inv_gamma ) ) );
   for (i=0; i<256; ++i)
   {
-    uint32_t v = lut[i];
-    inst->lut_r[i] = v;
-    inst->lut_g[i] = v << 8;
-    inst->lut_b[i] = v << 16;
+    /* Build native words from the API's ordered bytes on either endian. */
+    unsigned char r[4] = { lut[i], 0, 0, 0 };
+    unsigned char g[4] = { 0, lut[i], 0, 0 };
+    unsigned char b[4] = { 0, 0, lut[i], 0 };
+    memcpy(&inst->lut_r[i], r, sizeof(r));
+    memcpy(&inst->lut_g[i], g, sizeof(g));
+    memcpy(&inst->lut_b[i], b, sizeof(b));
   }
 }
 
@@ -149,10 +153,13 @@ void f0r_update(f0r_instance_t instance, double time,
   const uint32_t* lr = inst->lut_r;
   const uint32_t* lg = inst->lut_g;
   const uint32_t* lb = inst->lut_b;
+  static const unsigned char alpha_bytes[4] = { 0, 0, 0, 255 };
+  uint32_t alpha_mask;
+  memcpy(&alpha_mask, alpha_bytes, sizeof(alpha_mask));
   const unsigned char* src = (const unsigned char*)inframe;
   for (unsigned int i = 0; i < len; ++i)
   {
-    outframe[i] = lr[src[0]] | lg[src[1]] | lb[src[2]] | ((uint32_t)src[3] << 24);
+    outframe[i] = lr[src[0]] | lg[src[1]] | lb[src[2]] | (inframe[i] & alpha_mask);
     src += 4;
   }
 }

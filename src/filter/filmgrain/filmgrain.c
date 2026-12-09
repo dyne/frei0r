@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include "frei0r.h"
+#include "frei0r/rgba.h"
 #include "frei0r/math.h"
 
 
@@ -259,13 +260,13 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
     }
 
     const double dust_limit = inst->dust_amt * 1000.0;
-    uint32_t* __restrict__ buf = do_blur ? inst->buf : outframe;
-    const uint32_t* __restrict__ src = inframe;
+    uint32_t* buf = do_blur ? inst->buf : outframe;
+    const uint32_t* src = inframe;
 
     /* Pass 1: grain + dust (exact rand() sequence preserved) */
     for (int i = 0; i < total; ++i)
     {
-        uint32_t px = src[i];
+        uint32_t px = frei0r_rgba_bits(src[i]);
         uint32_t r, g, b;
 
         if (big_rand() < dust_limit)
@@ -292,7 +293,9 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
             r = CLAMP0255((int32_t)(r - grain_r_lut[grain]));
         }
 
-        buf[i] = (px & 0xFF000000u) | r | (g << 8) | (b << 16);
+        /* Blur scratch uses canonical arithmetic lanes; public frames use bytes. */
+        buf[i] = do_blur ? (px & 0xFF000000u) | r | (g << 8) | (b << 16)
+                         : frei0r_rgba(r, g, b, px >> 24);
     }
 
     /* Pass 2: variable-radius blur */
@@ -303,8 +306,8 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
         const int safe_start = (max_br + 1) * width + (max_br + 2);
         const int safe_end = total - 1 - max_br * width - max_br;
 
-        uint32_t* __restrict__ dst = outframe;
-        const uint32_t* __restrict__ bsrc = buf;
+        uint32_t* dst = outframe;
+        const uint32_t* bsrc = buf;
 
         for (int i = 0; i < total; ++i)
         {
@@ -379,7 +382,7 @@ void f0r_update(f0r_instance_t instance, double time, const uint32_t* inframe, u
                 g = (g_acc >> 8) / pixel_count;
             }
 
-            dst[i] = (self_px & 0xFF000000u) | r | (g << 8) | (b << 16);
+            dst[i] = frei0r_rgba(r, g, b, self_px >> 24);
         }
     }
 }

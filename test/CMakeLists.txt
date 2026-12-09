@@ -2,9 +2,35 @@ option(TEST_ASAN "Run tests in asan mode" OFF)
 option(TEST_GUI "Run tests in gui mode" OFF)
 
 include(${CMAKE_SOURCE_DIR}/cmake/Frei0rBundlePlugin.cmake)
+add_subdirectory(tonal)
+add_subdirectory(grading)
+add_subdirectory(color)
+add_subdirectory(keying)
+add_subdirectory(neighborhood)
+add_subdirectory(frame-effects)
 
 add_executable(frei0r-run test-pattern.c frei0r-run.c)
 add_executable(frei0r-meta frei0r-meta.c)
+if(UNIX AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
+  add_executable(remap-contract remap-contract.c)
+  target_link_libraries(remap-contract PRIVATE ${CMAKE_DL_LIBS} m)
+  foreach(plugin perspective lenscorrection defish0r c0rners whirlpinch0r)
+    add_dependencies(remap-contract ${plugin})
+    add_test(NAME remap-${plugin}-contract
+      COMMAND remap-contract ${plugin} $<TARGET_FILE:${plugin}>)
+  endforeach()
+  add_executable(pixel-compatibility-contract pixel-compatibility-contract.c)
+  target_link_libraries(pixel-compatibility-contract PRIVATE ${CMAKE_DL_LIBS} m)
+  add_test(NAME shared-blur-contract COMMAND pixel-compatibility-contract --shared-blur)
+  foreach(plugin gamma premultiply squareblur softglow glow mask0mate IIRblur sharpness vignette
+      alphaover difference divide multiply screen hardlight overlay softlight
+      addition addition_alpha alphaatop alphain alphaout alphaxor blend burn
+      composition dodge grain_extract grain_merge lighten subtract xfade0r)
+    add_dependencies(pixel-compatibility-contract ${plugin})
+    add_test(NAME pixel-compatibility-${plugin}
+      COMMAND pixel-compatibility-contract ${plugin} $<TARGET_FILE:${plugin}>)
+  endforeach()
+endif()
 if(UNIX AND TARGET cairogradient)
   add_executable(cairo-input-contract cairo-input-contract.c)
   target_include_directories(cairo-input-contract PRIVATE ${Cairo_INCLUDE_DIRS})
