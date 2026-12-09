@@ -98,7 +98,8 @@ void Plasma::_init(int wdt, int hgt) {
   geo.pitch = geo.w*(geo.bpp/8);
 }
 
-Plasma::Plasma(int wdt, int hgt) {
+Plasma::Plasma(int wdt, int hgt)
+  : pos1(0), pos2(0), pos3(0), pos4(0), colors{} {
 
   register_param(speed1, "1_speed", " ");
   register_param(speed2, "2_speed", " ");

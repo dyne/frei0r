@@ -80,7 +80,7 @@ private:
 
 };
 
-Nervous::Nervous(int wdt, int hgt) {
+Nervous::Nervous(int wdt, int hgt) : randval(1) {
     int c;
     _init(wdt, hgt);
     
