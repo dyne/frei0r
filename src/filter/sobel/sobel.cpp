@@ -23,7 +23,23 @@
 #include <string.h>
 #include <vector>
 
-#if defined(__SSE2__)
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+
+static inline v128_t sobel_magnitude(v128_t p1, v128_t p2, v128_t p3,
+                                    v128_t p4, v128_t p6, v128_t p7,
+                                    v128_t p8, v128_t p9)
+{
+  const v128_t gy = wasm_i16x8_sub(
+    wasm_i16x8_add(wasm_i16x8_add(p1, p3), wasm_i16x8_shl(p2, 1)),
+    wasm_i16x8_add(wasm_i16x8_add(p7, p9), wasm_i16x8_shl(p8, 1)));
+  const v128_t gx = wasm_i16x8_sub(
+    wasm_i16x8_add(wasm_i16x8_add(p3, p9), wasm_i16x8_shl(p6, 1)),
+    wasm_i16x8_add(wasm_i16x8_add(p1, p7), wasm_i16x8_shl(p4, 1)));
+  // Each gradient is within [-1020, 1020]; their absolute sum fits int16.
+  return wasm_i16x8_add(wasm_i16x8_abs(gy), wasm_i16x8_abs(gx));
+}
+#elif defined(__SSE2__)
 #include <emmintrin.h>
 
 static inline __m128i abs_epi16_sse2(__m128i x)
@@ -65,7 +81,9 @@ public:
            in + (size_t)(height - 1) * width,
            (size_t)width * sizeof(uint32_t));
 
-#if defined(__SSE2__)
+#if defined(__wasm_simd128__)
+    const v128_t a_mask = wasm_i32x4_splat((int)0xFF000000u);
+#elif defined(__SSE2__)
     const __m128i zero = _mm_setzero_si128();
     const __m128i rgb_mask = _mm_set1_epi32(0x00FFFFFF);
     const __m128i a_mask = _mm_set1_epi32((int)0xFF000000u);
@@ -82,7 +100,32 @@ public:
       dst[width - 1] = r1[width - 1];
 
       unsigned int x = 1;
-#if defined(__SSE2__)
+#if defined(__wasm_simd128__)
+      for (; x + 4 <= width - 1; x += 4)
+      {
+        const v128_t v1 = wasm_v128_load(r0 + x - 1);
+        const v128_t v2 = wasm_v128_load(r0 + x);
+        const v128_t v3 = wasm_v128_load(r0 + x + 1);
+        const v128_t v4 = wasm_v128_load(r1 + x - 1);
+        const v128_t v5 = wasm_v128_load(r1 + x);
+        const v128_t v6 = wasm_v128_load(r1 + x + 1);
+        const v128_t v7 = wasm_v128_load(r2 + x - 1);
+        const v128_t v8 = wasm_v128_load(r2 + x);
+        const v128_t v9 = wasm_v128_load(r2 + x + 1);
+        const v128_t low = sobel_magnitude(
+          wasm_u16x8_extend_low_u8x16(v1), wasm_u16x8_extend_low_u8x16(v2),
+          wasm_u16x8_extend_low_u8x16(v3), wasm_u16x8_extend_low_u8x16(v4),
+          wasm_u16x8_extend_low_u8x16(v6), wasm_u16x8_extend_low_u8x16(v7),
+          wasm_u16x8_extend_low_u8x16(v8), wasm_u16x8_extend_low_u8x16(v9));
+        const v128_t high = sobel_magnitude(
+          wasm_u16x8_extend_high_u8x16(v1), wasm_u16x8_extend_high_u8x16(v2),
+          wasm_u16x8_extend_high_u8x16(v3), wasm_u16x8_extend_high_u8x16(v4),
+          wasm_u16x8_extend_high_u8x16(v6), wasm_u16x8_extend_high_u8x16(v7),
+          wasm_u16x8_extend_high_u8x16(v8), wasm_u16x8_extend_high_u8x16(v9));
+        const v128_t rgb = wasm_u8x16_narrow_i16x8(low, high);
+        wasm_v128_store(dst + x, wasm_v128_bitselect(v5, rgb, a_mask));
+      }
+#elif defined(__SSE2__)
       for (; x + 4 <= width - 1; x += 4)
       {
         __m128i v1 = _mm_loadu_si128((const __m128i*)(r0 + x - 1));

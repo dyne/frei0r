@@ -21,7 +21,9 @@
 #include <string.h>
 #include <assert.h>
 
-#if defined(__SSE2__)
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#elif defined(__SSE2__)
 #include <emmintrin.h>
 #endif
 
@@ -144,7 +146,21 @@ void f0r_update(f0r_instance_t instance, double time,
   size_t len = (size_t)inst->width * inst->height;
   size_t i = 0;
 
-#if defined(__SSE2__)
+#if defined(__wasm_simd128__)
+  {
+    const v128_t a_mask = wasm_i32x4_splat((int)0xFF000000u);
+    const unsigned char thresh = inst->threshold;
+    const v128_t threshold = wasm_i8x16_splat((char)thresh);
+    for (; i + 4 <= len; i += 4)
+    {
+      const v128_t px = wasm_v128_load(inframe + i);
+      /* The maximum threshold is a special all-black LUT, including 255. */
+      const v128_t rgb = thresh == 0xff ? wasm_i32x4_splat(0) :
+        wasm_u8x16_ge(px, threshold);
+      wasm_v128_store(outframe + i, wasm_v128_bitselect(px, rgb, a_mask));
+    }
+  }
+#elif defined(__SSE2__)
   {
     const __m128i rgb_mask = _mm_set1_epi32(0x00FFFFFF);
     const __m128i a_mask = _mm_set1_epi32((int)0xFF000000u);
