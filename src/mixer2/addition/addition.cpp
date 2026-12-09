@@ -23,6 +23,10 @@
 
 #include "../mixer_sse2.h"
 
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
+
 #define NBYTES 4
 #define ALPHA 3
 
@@ -52,7 +56,17 @@ public:
     const size_t total_bytes = static_cast<size_t>(size) * NBYTES;
     size_t i = 0;
 
-#ifdef FREI0R_MIXER_SSE2
+#if defined(__wasm_simd128__)
+    const v128_t alpha_mask = wasm_i32x4_splat(static_cast<int>(0xFF000000u));
+    for (; i + 16 <= total_bytes; i += 16)
+      {
+        const v128_t va = wasm_v128_load(A + i);
+        const v128_t vb = wasm_v128_load(B + i);
+        const v128_t rgb = wasm_u8x16_add_sat(va, vb);
+        const v128_t a = wasm_u8x16_min(va, vb);
+        wasm_v128_store(D + i, wasm_v128_bitselect(a, rgb, alpha_mask));
+      }
+#elif defined(FREI0R_MIXER_SSE2)
     const __m128i alpha_mask = _mm_set1_epi32(static_cast<int>(0xFF000000u));
     for (; i + 16 <= total_bytes; i += 16)
       {
