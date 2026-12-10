@@ -109,12 +109,37 @@ bool check_path() {
   if (!pixel(width - 1, 0) || pixel(width / 2, height / 2))
     return false;
 
-  set_path("0; 1 / t");
-  render(0.0);
-  if (std::any_of(frame.begin(), frame.end(), [](uint32_t value) { return value != 0; }))
+  set_path("mix(-1,1,smoothstep(0,1,fract(-.25))); clamp(pow(2,2),0,1)/2");
+  render(0.25);
+  if (!pixel(81, 48) || pixel(72, 48))
     return false;
 
+  set_path("min(.5,tan(pi/4)); max(-.5,floor(-.25))");
+  render(0.25);
+  if (!pixel(72, 16) || pixel(72, 32))
+    return false;
+
+  set_path("atan2(1,0)/pi; tau/pi-2");
+  render(0.25);
+  if (!pixel(72, 32))
+    return false;
+
+  set_path("smoothstep(-pow(10,308),pow(10,308),0); mix(-.5,0,2)");
+  render(0.25);
+  if (!pixel(72, 48))
+    return false;
+
+  const char* const undefined[] = {"0; 1/t", "clamp(0,1,-1); 0",
+                                   "smoothstep(1,0,.5); 0", "pow(-1,.5); 0"};
+  for (const char* text : undefined) {
+    set_path(text);
+    render(0.0);
+    if (std::any_of(frame.begin(), frame.end(), [](uint32_t value) { return value != 0; }))
+      return false;
+  }
+
   const std::string invalid[] = {"sin(; cos(a)", "a; t extra", "a; sqrt(-t",
+                                "mix(0,1);0", "min(0,1,2);0", "clamp(0,1,);0",
                                 std::string(513, '1'), std::string(40, '(') + "0;0", ""};
   for (const auto& text : invalid) {
     set_path(text);

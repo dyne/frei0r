@@ -33,7 +33,11 @@ public:
   }
 
 private:
-  enum class Op { number, angle, time, add, sub, mul, div, neg, sin, cos, abs, sqrt };
+  enum class Op {
+    number, angle, time, add, sub, mul, div, neg,
+    sin, cos, tan, atan2, abs, sqrt, floor, fract, pow,
+    min, max, clamp, mix, smoothstep
+  };
 
   struct Instruction {
     Op op;
@@ -73,12 +77,67 @@ private:
         case Op::neg: stack[size - 1] = -stack[size - 1]; break;
         case Op::sin: stack[size - 1] = std::sin(stack[size - 1]); break;
         case Op::cos: stack[size - 1] = std::cos(stack[size - 1]); break;
+        case Op::tan: stack[size - 1] = std::tan(stack[size - 1]); break;
+        case Op::atan2:
+          --size;
+          stack[size - 1] = std::atan2(stack[size - 1], stack[size]);
+          break;
         case Op::abs: stack[size - 1] = std::abs(stack[size - 1]); break;
         case Op::sqrt:
           if (stack[size - 1] < 0.0)
             return false;
           stack[size - 1] = std::sqrt(stack[size - 1]);
           break;
+        case Op::floor: stack[size - 1] = std::floor(stack[size - 1]); break;
+        case Op::fract:
+          stack[size - 1] -= std::floor(stack[size - 1]);
+          break;
+        case Op::pow:
+          --size;
+          stack[size - 1] = std::pow(stack[size - 1], stack[size]);
+          break;
+        case Op::min:
+          --size;
+          stack[size - 1] = std::min(stack[size - 1], stack[size]);
+          break;
+        case Op::max:
+          --size;
+          stack[size - 1] = std::max(stack[size - 1], stack[size]);
+          break;
+        case Op::clamp: {
+          const double hi = stack[--size];
+          const double lo = stack[--size];
+          if (hi < lo)
+            return false;
+          double& value = stack[size - 1];
+          value = std::max(lo, std::min(value, hi));
+          break;
+        }
+        case Op::mix: {
+          const double weight = stack[--size];
+          const double to = stack[--size];
+          double& from = stack[size - 1];
+          from = (1.0 - weight) * from + weight * to;
+          break;
+        }
+        case Op::smoothstep: {
+          const double value = stack[--size];
+          const double hi = stack[--size];
+          double& lo = stack[size - 1];
+          if (hi <= lo)
+            return false;
+          if (value <= lo)
+            lo = 0.0;
+          else if (value >= hi)
+            lo = 1.0;
+          else {
+            const double width = hi - lo;
+            const double p = std::isfinite(width) ? (value - lo) / width :
+              (0.5 * value - 0.5 * lo) / (0.5 * hi - 0.5 * lo);
+            lo = p * p * (3.0 - 2.0 * p);
+          }
+          break;
+        }
         }
         if (!std::isfinite(stack[size - 1]))
           return false;
@@ -182,14 +241,26 @@ private:
         return program.append(Op::time);
       if (consume_name("pi"))
         return program.append(Op::number, 3.14159265358979323846);
+      if (consume_name("tau"))
+        return program.append(Op::number, 6.28318530717958647692);
 
-      const struct { const char* name; Op op; } functions[] = {
-        {"sin", Op::sin}, {"cos", Op::cos}, {"abs", Op::abs}, {"sqrt", Op::sqrt}
+      const struct { const char* name; Op op; unsigned int arity; } functions[] = {
+        {"sin", Op::sin, 1}, {"cos", Op::cos, 1}, {"tan", Op::tan, 1},
+        {"atan2", Op::atan2, 2}, {"abs", Op::abs, 1}, {"sqrt", Op::sqrt, 1},
+        {"floor", Op::floor, 1}, {"fract", Op::fract, 1}, {"pow", Op::pow, 2},
+        {"min", Op::min, 2}, {"max", Op::max, 2}, {"clamp", Op::clamp, 3},
+        {"mix", Op::mix, 3}, {"smoothstep", Op::smoothstep, 3}
       };
       for (const auto& function : functions) {
-        if (consume_name(function.name))
-          return consume('(') && expression(program, 1, depth + 1) &&
-                 consume(')') && program.append(function.op);
+        if (!consume_name(function.name))
+          continue;
+        char separator = '(';
+        for (unsigned int i = 0; i < function.arity; ++i) {
+          if (!consume(separator) || !expression(program, 1, depth + 1))
+            return false;
+          separator = ',';
+        }
+        return consume(')') && program.append(function.op);
       }
       return number(program);
     }

@@ -7,9 +7,17 @@ moves down. Values outside that range are clipped to the edge of the frame.
 
 - `a` is the particle's angle in radians, distributed evenly from 0 to 2π.
 - `t` is the host time in seconds.
-- Use decimal numbers, `pi`, parentheses, unary signs, and `+`, `-`, `*`,
-  or `/` with standard arithmetic precedence.
-- `sin()` and `cos()` use radians. `abs()` and `sqrt()` take one argument.
+- Use decimal numbers, `pi`, `tau` (one full turn), parentheses, unary signs,
+  and `+`, `-`, `*`, or `/` with standard arithmetic precedence.
+- `sin(x)`, `cos(x)`, and `tan(x)` take radians. `atan2(y,x)` returns a
+  direction in radians.
+- `floor(x)` rounds down and `fract(x)` wraps into a phase from 0 up to 1.
+  `abs(x)`, `sqrt(x)`, and `pow(base,exponent)` shape curves.
+- `min(a,b)`, `max(a,b)`, and `clamp(x,lo,hi)` limit values. Put the lower
+  bound first when clamping.
+- `mix(from,to,weight)` interpolates linearly. Weights outside 0–1
+  extrapolate. `smoothstep(lo,hi,x)` eases from 0 at `lo` to 1 at `hi`
+  and requires `lo < hi`.
 
 An ellipse with particles flowing around it
 
@@ -21,6 +29,18 @@ A figure that changes shape over time
 
 ```text
 0.75*sin(3*a+t); 0.65*cos(2*a-t)
+```
+
+Particles traverse a wave and wrap around after four seconds
+
+```text
+2*fract(a/tau+t/4)-1; 0.5*sin(tau*fract(a/tau+t/4))
+```
+
+An ellipse whose width changes smoothly in alternating one-second beats
+
+```text
+mix(0.3,0.85,smoothstep(0,1,1-abs(2*fract(t/2)-1)))*cos(a); 0.55*sin(a)
 ```
 
 Clear `path` to return to the built-in blossom. Invalid or overlong expressions
