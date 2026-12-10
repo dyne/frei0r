@@ -3,10 +3,12 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -62,6 +64,67 @@ bool check_frames(unsigned int width, unsigned int height) {
   return moved;
 }
 
+bool check_path() {
+  f0r_param_info_t info{};
+  f0r_get_param_info(&info, 2);
+  if (info.type != F0R_PARAM_STRING || !info.name || std::string(info.name) != "path")
+    return false;
+
+  constexpr unsigned int width = 96;
+  constexpr unsigned int height = 64;
+  const std::unique_ptr<void, decltype(&f0r_destruct)>
+    instance(f0r_construct(width, height), f0r_destruct);
+  if (!instance)
+    return false;
+
+  alignas(16) std::array<uint32_t, width * height> frame;
+  const auto set_path = [&](const std::string& text) {
+    f0r_param_string value = const_cast<char*>(text.c_str());
+    f0r_set_param_value(instance.get(), &value, 2);
+  };
+  const auto render = [&](double time) {
+    f0r_update(instance.get(), time, nullptr, frame.data());
+  };
+  const auto pixel = [&](unsigned int x, unsigned int y) {
+    return frame[y * width + x];
+  };
+
+  render(0.25);
+  const auto blossom = frame;
+  set_path(" 0.25 + 0.25 * sin(pi / 2 + t) ; -0.5 * cos(pi) ");
+  render(0.0);
+  if (!pixel(72, 48) || pixel(60, 48))
+    return false;
+  render(1.5707963267948966);
+  if (!pixel(60, 48) || pixel(72, 48))
+    return false;
+
+  set_path("cos(a) / 2; sin(a) / 2");
+  render(0.25);
+  if (!pixel(72, 32) || !pixel(48, 16) || pixel(48, 32))
+    return false;
+
+  set_path("abs(-3); -sqrt(4)");
+  render(0.25);
+  if (!pixel(width - 1, 0) || pixel(width / 2, height / 2))
+    return false;
+
+  set_path("0; 1 / t");
+  render(0.0);
+  if (std::any_of(frame.begin(), frame.end(), [](uint32_t value) { return value != 0; }))
+    return false;
+
+  const std::string invalid[] = {"sin(; cos(a)", "a; t extra", "a; sqrt(-t",
+                                std::string(513, '1'), std::string(40, '(') + "0;0", ""};
+  for (const auto& text : invalid) {
+    set_path(text);
+    render(0.25);
+    if (frame != blossom)
+      return false;
+  }
+  return true;
+}
+
 } // namespace
 
 int main() {
@@ -70,6 +133,9 @@ int main() {
   const bool passed = check_frames(8, 8) && check_frames(8, 64) &&
                       check_frames(64, 8) && check_frames(320, 184) &&
                       check_frames(184, 320);
+  const bool path_passed = check_path();
+  if (!path_passed)
+    std::fprintf(stderr, "Partik0l formula path contract failed\n");
   f0r_deinit();
-  return passed ? 0 : 1;
+  return passed && path_passed ? 0 : 1;
 }

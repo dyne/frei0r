@@ -25,6 +25,7 @@
  */
 
 #include "frei0r.hpp"
+#include "particle-path.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,7 +47,7 @@ public:
 
 private:
   void blossom_recal(bool simpler);
-  void blossom(uint32_t* out, double phase) const;
+  void blossom(uint32_t* out, double time, double phase, bool custom_path) const;
   void blob(uint32_t* out, double x, double y, double radius,
             double intensity) const;
   uint32_t next_random();
@@ -56,12 +57,15 @@ private:
   double blend = 1.0;
   int primary_x, primary_y, detail_x, detail_y;
   uint32_t random_state;
+  std::string path;
+  ParticlePath path_expression;
 };
 
 Partik0l::Partik0l(unsigned int, unsigned int)
   : random_state(static_cast<uint32_t>(std::time(nullptr))) {
   register_param(up, "up", "blossom on a higher prime number");
   register_param(down, "down", "blossom on a lower prime number");
+  register_param(path, "path", "Optional x; y formulas using a (angle) and t (seconds)");
   blossom_recal(true);
 }
 
@@ -96,26 +100,33 @@ void Partik0l::update(double time, uint32_t* out) {
   }
 
   std::fill_n(out, static_cast<std::size_t>(width) * height, 0u);
-  const double phase = std::isfinite(time)
-    ? std::remainder(time, tau / motion_speed) * motion_speed
-    : 0.0;
-  blossom(out, phase);
+  const double seconds = std::isfinite(time) ? time : 0.0;
+  const double phase = std::remainder(seconds, tau / motion_speed) * motion_speed;
+  blossom(out, seconds, phase, path_expression.prepare(path));
 }
 
-void Partik0l::blossom(uint32_t* out, double phase) const {
+void Partik0l::blossom(uint32_t* out, double time, double phase, bool custom_path) const {
   const unsigned int short_edge = std::min(width, height);
   const unsigned int count = 2 * std::min(short_edge, 96u);
   const double max_radius = std::min(8.0, std::max(1.25, short_edge / 8.0));
-  const double span = 0.43 + 0.02 * std::sin(2.0 * phase);
+  const double span = custom_path ? 0.5 : 0.43 + 0.02 * std::sin(2.0 * phase);
 
   for (unsigned int i = 0; i < count; ++i) {
     const double position = tau * i / count;
-    const double angle = position + phase;
     const double pulse = 0.5 + 0.5 * std::sin(5.0 * position - 4.0 * phase);
-    const double x = blend * std::sin(primary_x * angle + phase) +
-                     (1.0 - blend) * std::sin(detail_x * angle - phase);
-    const double y = blend * std::cos(primary_y * angle - phase) +
-                     (1.0 - blend) * std::cos(detail_y * angle + phase);
+    double x, y;
+    if (custom_path) {
+      if (!path_expression.sample(position, time, x, y))
+        continue;
+      x = std::max(-1.0, std::min(1.0, x));
+      y = std::max(-1.0, std::min(1.0, y));
+    } else {
+      const double angle = position + phase;
+      x = blend * std::sin(primary_x * angle + phase) +
+          (1.0 - blend) * std::sin(detail_x * angle - phase);
+      y = blend * std::cos(primary_y * angle - phase) +
+          (1.0 - blend) * std::cos(detail_y * angle + phase);
+    }
     blob(out, width * (0.5 + span * x), height * (0.5 + span * y),
          max_radius * (0.60 + 0.40 * pulse), 90.0 + 100.0 * pulse);
   }
