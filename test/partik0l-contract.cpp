@@ -42,12 +42,14 @@ bool check_frames(unsigned int width, unsigned int height) {
       return false;
     }
 
-    const auto grayscale = [](uint32_t pixel) {
-      return pixel == (pixel & 0xFFu) * 0x01010101u;
+    const auto white_or_clear = [](uint32_t pixel) {
+      const auto* bgra = reinterpret_cast<const unsigned char*>(&pixel);
+      return bgra[3] == 0 ? pixel == 0 :
+        bgra[0] == 255 && bgra[1] == 255 && bgra[2] == 255;
     };
-    if (!std::all_of(output, output + pixels, grayscale) ||
+    if (!std::all_of(output, output + pixels, white_or_clear) ||
         std::none_of(output, output + pixels, [](uint32_t pixel) { return pixel != 0; })) {
-      std::fprintf(stderr, "Partik0l did not draw grayscale particles at %ux%u\n", width, height);
+      std::fprintf(stderr, "Partik0l did not draw white particles on clear at %ux%u\n", width, height);
       return false;
     }
 
@@ -150,6 +152,73 @@ bool check_path() {
   return true;
 }
 
+bool check_appearance() {
+  f0r_plugin_info_t plugin{};
+  f0r_get_plugin_info(&plugin);
+  if (plugin.color_model != F0R_COLOR_MODEL_BGRA8888 || plugin.num_params != 6)
+    return false;
+
+  f0r_param_info_t color_info{}, core_info{}, aura_info{};
+  f0r_get_param_info(&color_info, 3);
+  f0r_get_param_info(&core_info, 4);
+  f0r_get_param_info(&aura_info, 5);
+  if (color_info.type != F0R_PARAM_COLOR || core_info.type != F0R_PARAM_DOUBLE ||
+      aura_info.type != F0R_PARAM_DOUBLE)
+    return false;
+
+  constexpr unsigned int width = 96;
+  constexpr unsigned int height = 64;
+  const std::unique_ptr<void, decltype(&f0r_destruct)>
+    instance(f0r_construct(width, height), f0r_destruct);
+  if (!instance)
+    return false;
+
+  alignas(16) std::array<uint32_t, width * height> frame;
+  const auto render = [&]() { f0r_update(instance.get(), 0.0, nullptr, frame.data()); };
+  const auto pixel = [&](unsigned int x, unsigned int y) {
+    return reinterpret_cast<const unsigned char*>(&frame[y * width + x]);
+  };
+  const auto has_tint = [](const unsigned char* bgra) {
+    return bgra[0] == 51 && bgra[1] == 128 && bgra[2] == 204;
+  };
+
+  // Only the particle at angle zero has a defined position.
+  char one_particle[] = "0/(1-min(1,floor(100*a)));0";
+  f0r_param_string path = one_particle;
+  f0r_param_color_t tint{0.8f, 0.5f, 0.2f};
+  double core = 0.5, aura = 0.5;
+  f0r_set_param_value(instance.get(), &path, 2);
+  f0r_set_param_value(instance.get(), &tint, 3);
+  f0r_set_param_value(instance.get(), &core, 4);
+  f0r_set_param_value(instance.get(), &aura, 5);
+  frame.fill(0xFFFFFFFFu);
+  render();
+  const auto* center = pixel(48, 32);
+  const auto* edge = pixel(53, 32);
+  const unsigned char center_alpha = center[3];
+  if (!has_tint(center) || center_alpha != 140 || !has_tint(edge) ||
+      edge[3] == 0 || edge[3] >= center_alpha ||
+      frame.front() != 0 || frame[32 * width + 55] != 0)
+    return false;
+
+  aura = 0.0;
+  f0r_set_param_value(instance.get(), &aura, 5);
+  render();
+  if (center[3] != center_alpha || frame[32 * width + 53] != 0)
+    return false;
+
+  core = 1.0;
+  f0r_set_param_value(instance.get(), &core, 4);
+  render();
+  if (!has_tint(edge) || edge[3] != center_alpha)
+    return false;
+
+  core = 0.0;
+  f0r_set_param_value(instance.get(), &core, 4);
+  render();
+  return std::all_of(frame.begin(), frame.end(), [](uint32_t value) { return value == 0; });
+}
+
 } // namespace
 
 int main() {
@@ -161,6 +230,9 @@ int main() {
   const bool path_passed = check_path();
   if (!path_passed)
     std::fprintf(stderr, "Partik0l formula path contract failed\n");
+  const bool appearance_passed = check_appearance();
+  if (!appearance_passed)
+    std::fprintf(stderr, "Partik0l appearance and transparency contract failed\n");
   f0r_deinit();
-  return passed && path_passed ? 0 : 1;
+  return passed && path_passed && appearance_passed ? 0 : 1;
 }

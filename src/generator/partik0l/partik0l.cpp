@@ -28,6 +28,7 @@
 #include "particle-path.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <ctime>
@@ -40,6 +41,16 @@ constexpr double motion_speed = 0.38;
 constexpr int primary_primes[] = {2, 3, 5, 7};
 constexpr int detail_primes[] = {11, 13, 17, 19, 23, 29, 31};
 
+using Tint = std::array<unsigned char, 3>;
+
+double unit_value(double value) {
+  return std::max(0.0, std::min(value, 1.0));
+}
+
+unsigned char color_byte(float value) {
+  return static_cast<unsigned char>(unit_value(value) * 255.0 + 0.5);
+}
+
 class Partik0l : public frei0r::source {
 public:
   Partik0l(unsigned int, unsigned int);
@@ -48,8 +59,8 @@ public:
 private:
   void blossom_recal(bool simpler);
   void blossom(uint32_t* out, double time, double phase, bool custom_path) const;
-  void blob(uint32_t* out, double x, double y, double radius,
-            double intensity) const;
+  void blob(uint32_t* out, double x, double y, double core, double aura,
+            double intensity, const Tint& tint) const;
   uint32_t next_random();
 
   double up = 0.0;
@@ -59,6 +70,9 @@ private:
   uint32_t random_state;
   std::string path;
   ParticlePath path_expression;
+  f0r_param_color_t color{1.0f, 1.0f, 1.0f};
+  double core_size = 0.2;
+  double aura_size = 0.8;
 };
 
 Partik0l::Partik0l(unsigned int, unsigned int)
@@ -66,6 +80,9 @@ Partik0l::Partik0l(unsigned int, unsigned int)
   register_param(up, "up", "blossom on a higher prime number");
   register_param(down, "down", "blossom on a lower prime number");
   register_param(path, "path", "Optional x; y formulas using a (angle) and t (seconds)");
+  register_param(color, "color", "Particle tint");
+  register_param(core_size, "core size", "Radius of the bright particle core");
+  register_param(aura_size, "aura size", "Width of the soft fade outside the core");
   blossom_recal(true);
 }
 
@@ -108,7 +125,13 @@ void Partik0l::update(double time, uint32_t* out) {
 void Partik0l::blossom(uint32_t* out, double time, double phase, bool custom_path) const {
   const unsigned int short_edge = std::min(width, height);
   const unsigned int count = 2 * std::min(short_edge, 96u);
-  const double max_radius = std::min(8.0, std::max(1.25, short_edge / 8.0));
+  const double size_scale = std::min(8.0, std::max(1.25, short_edge / 8.0));
+  const double core = size_scale * unit_value(core_size);
+  const double aura = size_scale * unit_value(aura_size);
+  if (core == 0.0 && aura == 0.0)
+    return;
+
+  const Tint tint{{color_byte(color.b), color_byte(color.g), color_byte(color.r)}};
   const double span = custom_path ? 0.5 : 0.43 + 0.02 * std::sin(2.0 * phase);
 
   for (unsigned int i = 0; i < count; ++i) {
@@ -127,13 +150,17 @@ void Partik0l::blossom(uint32_t* out, double time, double phase, bool custom_pat
       y = blend * std::cos(primary_y * angle - phase) +
           (1.0 - blend) * std::cos(detail_y * angle + phase);
     }
+    const double scale = 0.60 + 0.40 * pulse;
     blob(out, width * (0.5 + span * x), height * (0.5 + span * y),
-         max_radius * (0.60 + 0.40 * pulse), 90.0 + 100.0 * pulse);
+         core * scale, aura * scale, 90.0 + 100.0 * pulse, tint);
   }
 }
 
-void Partik0l::blob(uint32_t* out, double x, double y, double radius,
-                    double intensity) const {
+void Partik0l::blob(uint32_t* out, double x, double y, double core, double aura,
+                    double intensity, const Tint& tint) const {
+  const double radius = core + aura;
+  const double core_squared = core * core;
+  const double radius_squared = radius * radius;
   const auto clip = [](double edge, unsigned int limit) {
     return static_cast<unsigned int>(std::max(0.0, std::min<double>(edge, limit)));
   };
@@ -141,23 +168,28 @@ void Partik0l::blob(uint32_t* out, double x, double y, double radius,
   const auto top = clip(std::floor(y - radius), height);
   const auto right = clip(std::ceil(x + radius), width);
   const auto bottom = clip(std::ceil(y + radius), height);
-  const double inverse_radius_squared = 1.0 / (radius * radius);
 
   for (unsigned int row = top; row < bottom; ++row) {
     uint32_t* line = out + static_cast<std::size_t>(row) * width;
     const double dy = row + 0.5 - y;
-    const double vertical = 1.0 - dy * dy * inverse_radius_squared;
+    const double dy_squared = dy * dy;
     for (unsigned int column = left; column < right; ++column) {
       const double dx = column + 0.5 - x;
-      const double falloff = vertical - dx * dx * inverse_radius_squared;
-      if (falloff <= 0.0)
+      const double distance_squared = dx * dx + dy_squared;
+      if (distance_squared >= radius_squared)
         continue;
 
+      const double falloff = distance_squared <= core_squared ? 1.0 :
+        (radius_squared - distance_squared) / (radius_squared - core_squared);
       const auto glow = static_cast<unsigned int>(intensity * falloff * falloff + 0.5);
-      // The layer is grayscale with matching alpha. Clamp before packing so
-      // overlapping particles brighten the core without carry between channels.
-      const unsigned int value = std::min(255u, (line[column] & 0xFFu) + glow);
-      line[column] = value * 0x01010101u;
+      if (glow == 0)
+        continue;
+
+      // BGRA8888 uses straight alpha. The glow changes coverage while the
+      // selected tint stays constant through the core and aura.
+      auto* pixel = reinterpret_cast<unsigned char*>(line + column);
+      std::copy(tint.begin(), tint.end(), pixel);
+      pixel[3] = static_cast<unsigned char>(std::min(255u, pixel[3] + glow));
     }
   }
 }

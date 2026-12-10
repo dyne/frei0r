@@ -1,4 +1,17 @@
-# Partik0l paths
+# Partik0l
+
+## Appearance
+
+- `color` tints the core and aura. The default is white.
+- `core size` sets the radius of the bright center. The default is 0.2.
+- `aura size` sets how far the glow fades beyond the core. The default is 0.8.
+
+Both sizes range from 0 to 1 and pulse with the particles. Set the aura to
+zero for a hard edge or the core to zero for a soft spot. The generator
+clears the background to transparent on every frame. It outputs straight
+alpha, so the tint stays consistent as the glow fades over another layer.
+
+## Paths
 
 Set the optional text parameter `path` to two expressions separated by
 `;`. The first gives the horizontal position and the second gives the vertical
