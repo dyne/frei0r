@@ -107,7 +107,17 @@ void f0r_set_param_value(f0r_instance_t instance, f0r_param_t param, int param_i
     instance_t *inst = instance;
 
     if(0 == param_index)
-        inst->pos = *(f0r_param_double *)param;
+        {
+        double pos = *(f0r_param_double *)param;
+
+        /* clamp to [0, 1]; NaN maps to 0 */
+        if(!(pos > 0.0))
+            pos = 0.0;
+        else if(pos > 1.0)
+            pos = 1.0;
+
+        inst->pos = pos;
+        }
     }
 
 void f0r_get_param_value(f0r_instance_t instance, f0r_param_t param, int param_index)

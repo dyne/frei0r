@@ -19,6 +19,16 @@ if(UNIX AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI" AND NOT EMSCRIPTEN)
     add_test(NAME remap-${plugin}-contract
       COMMAND remap-contract ${plugin} $<TARGET_FILE:${plugin}>)
   endforeach()
+  add_executable(sleid0r-contract sleid0r-contract.c)
+  target_link_libraries(sleid0r-contract PRIVATE ${CMAKE_DL_LIBS} m)
+  foreach(plugin push-down push-left push-right push-up
+      slide-down slide-left slide-right slide-up
+      wipe-barn-door-h wipe-barn-door-v wipe-circle
+      wipe-down wipe-left wipe-rect wipe-right wipe-up)
+    add_dependencies(sleid0r-contract sleid0r_${plugin})
+    add_test(NAME sleid0r_${plugin}-contract
+      COMMAND sleid0r-contract $<TARGET_FILE:sleid0r_${plugin}>)
+  endforeach()
   add_executable(pixel-compatibility-contract pixel-compatibility-contract.c)
   target_link_libraries(pixel-compatibility-contract PRIVATE ${CMAKE_DL_LIBS} m)
   add_test(NAME shared-blur-contract COMMAND pixel-compatibility-contract --shared-blur)
