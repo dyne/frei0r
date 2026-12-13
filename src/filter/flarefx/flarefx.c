@@ -1,4 +1,8 @@
 /*
+ * SPDX-FileCopyrightText: 1997-1998 Karl-Johan Andersson
+ * SPDX-FileCopyrightText: 2008-2025 OpenShot Studios, LLC
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ *
  * flarefx.c - a frei0r port of OpenShot's LensFlare effect
  *
  * OpenShot's LensFlare.cpp is itself based on the classic FlareFX plug-in
@@ -12,10 +16,6 @@
  * the final composite) has its own internal premultiplication behavior
  * that isn't reproduced bit-for-bit here - this uses a direct, explicit
  * additive composite instead (see the comment above the final blend).
- *
- * Original GIMP FlareFX copyright (C) 1997-1998 Karl-Johan Andersson
- * OpenShot LensFlare Copyright (c) 2008-2025 OpenShot Studios, LLC
- * This file: GNU GPL v2 (or any later version), same as the original.
  *
  * Color model: RGBA8888 (4 bytes per pixel: R,G,B,A)
  */
