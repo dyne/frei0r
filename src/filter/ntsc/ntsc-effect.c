@@ -168,4 +168,8 @@ _render_field:
     if (inst->field && inst->crt.progressive) {
         goto _render_field;
     }
+
+    // the simulation ignores alpha, so apply the one from the input
+    for (int i = 0; i < inst->width * inst->height; i++)
+        outframe[i] &= inframe[i] | 0x00ffffff;
 }
