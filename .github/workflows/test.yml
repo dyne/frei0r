@@ -23,6 +23,34 @@ concurrency:
 
 jobs:
 
+  release-catalog:
+    name: 📚 shared release catalog contracts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install catalog build dependencies
+        run: |
+          sudo apt-get update -qy
+          sudo apt-get install --no-install-recommends -y \
+            cmake ninja-build libopencv-dev libgavl-dev libfreetype-dev \
+            libcairo2-dev libgl-dev libegl-dev
+      - name: Test extraction and catalog reuse in all package formats
+        run: python3 test/release-catalog-contract.py -v
+      - name: Build complete plugin inventory and generate catalog once
+        run: |
+          cmake -S . -B build-catalog -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF -DFREI0R_VERSION=9.8.7
+          cmake --build build-catalog --parallel 4
+          python3 cmake/release_catalog.py generate build-catalog/frei0r-plugin-inventory.tsv \
+            release-catalog/plugins.json 9.8.7
+          python3 cmake/release_catalog.py install release-catalog/plugins.json \
+            build-catalog/src 9.8.7 --modules build-catalog/src
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-catalog
+          path: release-catalog/plugins.json
+          if-no-files-found: error
+
   # reuse:
   #   name: 🚨 REUSE Compliance
   #   runs-on: ubuntu-latest
@@ -33,8 +61,13 @@ jobs:
   windows-build:
     name: 🪟 win64 build
     runs-on: windows-latest
+    needs: [release-catalog]
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-catalog
+          path: release-catalog
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -49,6 +82,8 @@ jobs:
         run: test/windows-release-checks.ps1
       - name: Test brightness without developer runtimes
         run: .github/scripts/test-windows-release.ps1 -PluginRoot build/src
+      - name: Reuse the shared catalog for all Windows plugins
+        run: python cmake/release_catalog.py install release-catalog/plugins.json build/src 9.8.7 --modules build/src
       - name: Build and run tonal compatibility contracts
         run: |
           cmake -S test/tonal -B build-tonal -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
@@ -279,8 +314,13 @@ jobs:
   bundle-wasi:
     name: 🌐 WASI bundle runtime
     runs-on: ubuntu-latest
+    needs: [release-catalog]
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-catalog
+          path: release-catalog
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -304,12 +344,21 @@ jobs:
             bundle-registry-wasi bundle-wasi-consumer
           ctest --test-dir build --output-on-failure -R \
             '^(bundle-registry-wasi|bundle-wasi-consumer)$'
+      - name: Package WASI with the shared catalog
+        run: |
+          cmake/package-wasm-release.sh wasi 9.8.7 29 build release-wasi release-catalog/plugins.json
+          cmp release-catalog/plugins.json release-wasi/frei0r-9.8.7_wasi/plugins.json
 
   bundle-emscripten:
     name: 🌐 Emscripten bundle runtime
     runs-on: ubuntu-latest
+    needs: [release-catalog]
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-catalog
+          path: release-catalog
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -334,3 +383,7 @@ jobs:
             bundle-registry-emscripten bundle-emscripten-consumer
           ctest --test-dir build --output-on-failure -R \
             '^(bundle-registry-emscripten|bundle-emscripten-consumer)$'
+      - name: Package Emscripten with the shared catalog
+        run: |
+          cmake/package-wasm-release.sh emscripten 9.8.7 4.0.1 build release-emscripten release-catalog/plugins.json
+          cmp release-catalog/plugins.json release-emscripten/frei0r-9.8.7_emscripten/plugins.json

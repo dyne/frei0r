@@ -198,6 +198,19 @@ frei0r_bundle_collect_classifications("${CMAKE_SOURCE_DIR}/src")
 get_property(FREI0R_BUNDLE_CLASSIFICATIONS GLOBAL PROPERTY FREI0R_BUNDLE_CLASSIFICATIONS)
 set(FREI0R_BUNDLE_CLASSIFICATIONS "${FREI0R_BUNDLE_CLASSIFICATIONS}" CACHE INTERNAL
     "Auditable target/profile/reason classification for bundle selection" FORCE)
+# The release catalog must cover every configured module, including optional
+# plugins. Resolve paths with generator expressions rather than guessing names.
+frei0r_bundle_collect_module_targets("${CMAKE_SOURCE_DIR}/src" catalog_targets)
+set(catalog_inventory "")
+foreach(target IN LISTS catalog_targets)
+  get_target_property(catalog_id ${target} FREI0R_PLUGIN_BUNDLE_ID)
+  if(NOT catalog_id OR catalog_id MATCHES "-NOTFOUND$")
+    set(catalog_id "${target}")
+  endif()
+  string(APPEND catalog_inventory "${catalog_id}\t$<TARGET_FILE:${target}>\n")
+endforeach()
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/frei0r-plugin-inventory.tsv"
+  CONTENT "${catalog_inventory}")
 if (BUILD_TESTING)
   add_subdirectory (test)
 endif ()

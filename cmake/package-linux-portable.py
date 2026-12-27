@@ -13,6 +13,8 @@ import subprocess
 import tarfile
 import tempfile
 
+from release_catalog import bundle_ids, install_catalog, read_catalog
+
 
 SOURCE = Path(__file__).resolve().parents[1]
 TARGETS = {
@@ -107,41 +109,31 @@ def build(args):
             return executable
 
         run(*emulator, link(SOURCE / "test/bundle-registry-contract.c", "registry-contract"))
-        catalog = json.loads(capture(*emulator, link(metadata_source, "bundle-metadata")))
-        ids = validate_catalog(catalog)
-        cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8")
-        selected = re.search(r"^FREI0R_BUNDLE_RESOLVED_TARGETS:INTERNAL=(.+)$", cache, re.M)
-        if not selected or ids != set(selected[1].split(";")):
-            raise ValueError("Metadata registry disagrees with the configured plugin list")
+        ids = set(install_catalog(args.catalog, package, args.version,
+                                  ids=bundle_ids(build_dir / "CMakeCache.txt")))
         if any(ids.intersection(plugins) for plugins in EXCLUDED.values()):
             raise ValueError("The bundle includes a plugin listed as excluded")
-        write_json(package / "plugins.json", catalog)
         write_json(package / "manifest.json", {
             "schema_version": 1, "version": args.version, "target": triple, "architecture": args.arch,
             "sdk_sha256": sdk_sha256, "sdk_version": sdk_version, "library": LIBRARY,
             "pkg_config": PKG_CONFIG, "headers": HEADERS, "catalog": "plugins.json",
+            "inventory": "plugin-inventory.json",
             "metadata_extractor": "tools/frei0r-bundle-metadata.c", "plugin_count": len(ids),
         })
         shutil.copytree(package, args.output_dir)
-    print(f"{triple}: linked and ran the static registry contract and catalog for {len(ids)} plugins")
+    print(f"{triple}: ran the static registry contract and reused the catalog for {len(ids)} plugins")
 
 
-def validate_catalog(catalog):
-    if catalog["schema_version"] != 1 or not catalog["plugins"]:
-        raise ValueError("Missing version 1 plugin catalog")
-    enums = {name: set(values.values()) for name, values in catalog["enum_values"].items()}
-    ids = set()
-    for index, plugin in enumerate(catalog["plugins"]):
-        parameters = plugin["parameters"]
-        if (plugin["index"] != index or not plugin["id"] or plugin["id"] in ids
-                or plugin["plugin_type"] not in enums["plugin_type"]
-                or plugin["color_model"] not in enums["color_model"]
-                or plugin["num_params"] != len(parameters)
-                or any(param["index"] != i or param["type"] not in enums["parameter_type"]
-                       for i, param in enumerate(parameters))):
-            raise ValueError(f"Invalid catalog entry for {plugin['id']}")
-        ids.add(plugin["id"])
-    return ids
+def package_ids(package, version):
+    catalog = read_catalog(package / "plugins.json", version)
+    known = {plugin["id"] for plugin in catalog["plugins"]}
+    inventory = json.loads((package / "plugin-inventory.json").read_text(encoding="utf-8"))
+    ids = [plugin["id"] for plugin in inventory["plugins"]]
+    if (inventory["schema_version"] != 1 or inventory["version"] != version
+            or not ids or len(ids) != len(set(ids)) or not set(ids) <= known
+            or any(plugin["index"] != i for i, plugin in enumerate(inventory["plugins"]))):
+        raise ValueError("Invalid portable package inventory")
+    return set(ids)
 
 
 def pack(args):
@@ -157,22 +149,26 @@ def pack(args):
             manifest = json.loads((src / "manifest.json").read_text(encoding="utf-8"))
             if (manifest["architecture"], manifest["target"], manifest["version"]) != (arch, triple, args.version):
                 raise ValueError(f"Mismatched target manifest in {src}")
-            catalog = json.loads((src / "plugins.json").read_text(encoding="utf-8"))
-            ids = validate_catalog(catalog)
+            ids = package_ids(src, args.version)
             if manifest["plugin_count"] != len(ids):
                 raise ValueError(f"Mismatched plugin count in {src}")
             registries.append(ids)
             for path in (LIBRARY, PKG_CONFIG, *HEADERS, "tools/frei0r-bundle-metadata.c",
-                         "manifest.json", "plugins.json"):
+                         "manifest.json", "plugins.json", "plugin-inventory.json"):
                 copy(src / path, root / arch / path)
             manifests[arch] = f"{arch}/manifest.json"
         if any(ids != registries[0] for ids in registries[1:]):
             raise ValueError("Architecture plugin inventories differ")
+        catalogs = [root / arch / "plugins.json" for arch in TARGETS]
+        if any(path.read_bytes() != catalogs[0].read_bytes() for path in catalogs[1:]):
+            raise ValueError("Architecture release catalogs differ")
+        copy(catalogs[0], root / "plugins.json")
         copy(SOURCE / "COPYING", root / "LICENSE.txt")
         copy(SOURCE / "cmake/linux-portable.md", root / "README.md")
         write_json(root / "manifest.json", {
             "schema_version": 1, "version": args.version, "platform": "linux-portable",
             "bundle_profile": "all", "sdk": "dyne/musl", "targets": manifests, "excluded": EXCLUDED,
+            "catalog": "plugins.json",
         })
         with (root / "SHA256SUMS.txt").open("w", encoding="utf-8") as sums:
             for path in sorted(root.rglob("*")):
@@ -194,6 +190,7 @@ def main():
     build_parser.add_argument("arch", choices=TARGETS)
     build_parser.add_argument("build_dir", type=Path)
     build_parser.add_argument("output_dir", type=Path)
+    build_parser.add_argument("--catalog", type=Path, required=True)
     build_parser.add_argument("--jobs", default=4, type=int)
     pack_parser = commands.add_parser("pack")
     pack_parser.add_argument("version")
