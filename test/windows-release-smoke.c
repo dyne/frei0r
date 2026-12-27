@@ -40,17 +40,20 @@ int main(int argc, char **argv)
   size_t i;
 
   if (argc != 2) return 1;
-  /* Exclude PATH, the working directory, and application/developer directories. */
-  if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)) return 1;
+  /* No user directories are added. Already-loaded Windows DLLs remain usable,
+   * while even System32 is excluded: hosted runners can install debug CRTs there.
+   */
+  if (!SetDllDirectoryW(L"")) return 1;
+  if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_USER_DIRS)) return 1;
   for (i = 0; i < sizeof(debug_crts) / sizeof(debug_crts[0]); ++i) {
-    HMODULE crt = LoadLibraryExW(debug_crts[i], NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    HMODULE crt = LoadLibraryExW(debug_crts[i], NULL, LOAD_LIBRARY_SEARCH_USER_DIRS);
     if (crt) {
       FreeLibrary(crt);
-      fprintf(stderr, "A debug CRT is available on the restricted DLL search path\n");
+      fprintf(stderr, "Debug CRT available on the restricted DLL search path: %ls\n", debug_crts[i]);
       return 1;
     }
   }
-  plugin = LoadLibraryExA(argv[1], NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  plugin = LoadLibraryExA(argv[1], NULL, LOAD_LIBRARY_SEARCH_USER_DIRS);
   if (!plugin) {
     fprintf(stderr, "LoadLibraryEx failed: %lu\n", GetLastError());
     return 1;
@@ -80,6 +83,6 @@ int main(int argc, char **argv)
     return 1;
   }
   puts("brightness.dll: load, init, construct, set parameter, update, destruct, deinit passed");
-  puts("Debug CRTs unavailable; dependency search restricted to System32");
+  puts("Debug CRTs unavailable; DLL directory search disabled (no user directories)");
   return 0;
 }
