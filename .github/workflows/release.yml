@@ -170,40 +170,47 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ilammy/msvc-dev-cmd@v1
-      - name: choco install deps
-        uses: crazy-max/ghaction-chocolatey@v3
         with:
-          args: install libopencv-dev
+          arch: x64
       - name: Build using nmake
         run: |
-          mkdir build && cd build
-          cmake -G "NMake Makefiles" -D BUILD_TESTING=OFF -D WITHOUT_OPENCV=1 -D WITHOUT_CAIRO=1 -D WITHOUT_GAVL=1 -D FREI0R_VERSION=${{ needs.release-plan.outputs.version }} ../
-          nmake
+          cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -D BUILD_TESTING=OFF -D WITHOUT_OPENCV=1 -D WITHOUT_CAIRO=1 -D WITHOUT_GAVL=1 -D FREI0R_VERSION=${{ needs.release-plan.outputs.version }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build
+      - name: Validate all win64 plugin dependencies
+        run: .github/scripts/check-windows-release.ps1 -PluginRoot build/src
+      - name: Test brightness without developer runtimes
+        run: .github/scripts/test-windows-release.ps1 -PluginRoot build/src
       - name: Upload win64 filter
         uses: actions/upload-artifact@v6
         with:
           name: release-win64-filter
           path: build/src/filter/**/*.dll
+          if-no-files-found: error
       - name: Upload win64 mixer2
         uses: actions/upload-artifact@v6
         with:
           name: release-win64-mixer2
           path: build/src/mixer2/**/*.dll
+          if-no-files-found: error
       - name: Upload win64 mixer3
         uses: actions/upload-artifact@v6
         with:
           name: release-win64-mixer3
           path: build/src/mixer3/**/*.dll
+          if-no-files-found: error
       - name: Upload win64 generator
         uses: actions/upload-artifact@v6
         with:
           name: release-win64-generator
           path: build/src/generator/**/*.dll
+          if-no-files-found: error
       - name: Upload win64 pkg-config
         uses: actions/upload-artifact@v6
         with:
           name: release-win64-pkgconfig
           path: build/frei0r.pc
+          if-no-files-found: error
 
   osx-build:
     name: 🍏 osx build
