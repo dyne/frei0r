@@ -12,6 +12,8 @@ version=${2:?version required}
 sdk_version=${3:?SDK version required}
 build_dir=${4:?build directory required}
 output_dir=${5:?output directory required}
+catalog=${6:?shared release catalog required}
+catalog=$(cd "$(dirname "$catalog")" && pwd -P)/$(basename "$catalog")
 
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
   fatal "version must be SemVer without a leading v"
@@ -45,6 +47,8 @@ install -m 0644 "$source_dir/include/frei0r/bundle.h" \
   "$package_dir/include/frei0r/bundle.h"
 install -m 0644 "$build_dir/libfrei0r-bundle-static.a" \
   "$package_dir/lib/libfrei0r-bundle-static.a"
+python3 "$source_dir/cmake/release_catalog.py" install "$catalog" \
+  "$package_dir" "$version" --bundle-cache "$build_dir/CMakeCache.txt"
 
 case "$platform" in
   wasi)
@@ -88,6 +92,8 @@ esac
   printf '  "runtime_test": "%s",\n' "$runtime"
   printf '  "application_contract": {"input": "deterministic-noise", "frames_per_plugin": 3, "parameters": "varied"},\n'
   printf '  "library": "lib/libfrei0r-bundle-static.a",\n'
+  printf '  "catalog": "plugins.json",\n'
+  printf '  "inventory": "plugin-inventory.json",\n'
   printf '  "headers": ["include/frei0r.h", "include/frei0r/bundle.h"],\n'
   printf '  "tested_contracts": ['
   separator=

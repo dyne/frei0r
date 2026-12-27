@@ -40,13 +40,19 @@ plugins and the reason for each omission. Each target manifest identifies the
 library, headers, pkg-config file, SDK hash, catalog, and extractor source.
 Paths in a target manifest are relative to that target's directory.
 
-`plugins.json` has `schema_version`, ABI `enum_values`, and a `plugins` array
-in registry order. Each entry supplies its canonical ID, registry index,
-descriptor version and size, name, author, explanation, frei0r and plugin
-versions, plugin kind, pixel format, available frame callbacks, and all
-parameter indices, types, names, and explanations. The integer enum values
-match `include/frei0r.h`. Use the canonical ID across builds. Indices and
-descriptor sizes are specific to the selected bundle and target.
+`plugins.json` is the complete, shared release catalog (schema version 2),
+generated once before packaging and copied unchanged into every release
+archive. It has ABI `enum_values` and a `plugins` array sorted by canonical ID.
+Entries supply names, authors, explanations, frei0r and plugin versions,
+plugin kinds, pixel formats, available frame callbacks, and all parameter
+indices, types, names, and explanations. Integer enum values match
+`include/frei0r.h`.
+
+The catalog also describes optional plugins absent from a portable bundle.
+Each target's `plugin-inventory.json` lists the IDs included in that bundle
+and their registry indices. Descriptor sizes are target-specific and must be
+queried from the linked bundle. The archive root also contains the complete
+shared `plugins.json` for applications that only need to search metadata.
 
 ## Querying a linked bundle
 
@@ -55,7 +61,9 @@ Include `<frei0r/bundle.h>`. Enumerate descriptors with
 specific ID with `f0r_bundle_plugin_by_id()`. Check the descriptor size and
 version and call `init()` before querying `get_plugin_info()` and
 `get_param_info()`. The packaged `tools/frei0r-bundle-metadata.c` is a
-complete C example. Compile it in place of `host.c` to regenerate the catalog.
+complete C example. Compile it in place of `host.c` to inspect the live
+bundle's metadata and target-specific descriptors; releases reuse the shared
+catalog instead of regenerating metadata for each architecture.
 
 To obtain a parameter's default at the dimensions used by the host, call
 `construct(width, height)` and then `get_param_value()` before setting any

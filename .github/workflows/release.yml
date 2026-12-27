@@ -78,8 +78,8 @@ jobs:
           fi
 
   linux-build:
-    name: 🐧 linux build
-    runs-on: ubuntu-latest
+    name: 🐧 Linux build and shared release catalog
+    runs-on: ubuntu-24.04
     needs: [release-plan]
     if: ${{ needs.release-plan.outputs.release == 'True' }}
     steps:
@@ -97,6 +97,16 @@ jobs:
           ninja
       - name: Test release build
         run: ctest --test-dir build --output-on-failure
+      - name: Generate the complete release catalog once
+        run: |
+          python3 cmake/release_catalog.py generate build/frei0r-plugin-inventory.tsv \
+            release-catalog/plugins.json "${{ needs.release-plan.outputs.version }}"
+      - name: Upload shared release catalog
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-catalog
+          path: release-catalog/plugins.json
+          if-no-files-found: error
       - name: Upload linux filter
         uses: actions/upload-artifact@v6
         with:
@@ -126,7 +136,7 @@ jobs:
   linux-portable-build:
     name: Linux portable bundle (${{ matrix.arch }})
     runs-on: ubuntu-24.04
-    needs: [release-plan]
+    needs: [release-plan, linux-build]
     if: ${{ needs.release-plan.outputs.release == 'True' }}
     strategy:
       fail-fast: false
@@ -134,6 +144,10 @@ jobs:
         arch: [x86_64, arm_64, arm_hf, riscv_64]
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-catalog
+          path: release-catalog
       - name: Install build and test tools
         run: |
           sudo apt-get update -y -q
@@ -155,7 +169,8 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           python3 cmake/package-linux-portable.py build \
-            "$RELEASE_VERSION" "$ARCH" build-linux-portable release-linux-portable
+            "$RELEASE_VERSION" "$ARCH" build-linux-portable release-linux-portable \
+            --catalog release-catalog/plugins.json
       - uses: actions/upload-artifact@v6
         with:
           name: release-linux-portable-${{ matrix.arch }}
@@ -165,7 +180,7 @@ jobs:
   win-build:
     name: 🪟 win64 build
     runs-on: windows-latest
-    needs: [release-plan]
+    needs: [release-plan, linux-build]
     if: ${{ needs.release-plan.outputs.release == 'True' }}
     steps:
       - uses: actions/checkout@v6
@@ -215,7 +230,7 @@ jobs:
   osx-build:
     name: 🍏 osx build
     runs-on: macos-latest
-    needs: [release-plan]
+    needs: [release-plan, linux-build]
     if: ${{ needs.release-plan.outputs.release == 'True' }}
     steps:
       - uses: actions/checkout@v6
@@ -260,10 +275,14 @@ jobs:
   wasi-build:
     name: 🌐 WASI bundle
     runs-on: ubuntu-latest
-    needs: [release-plan]
+    needs: [release-plan, linux-build]
     if: ${{ needs.release-plan.outputs.release == 'True' }}
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-catalog
+          path: release-catalog
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -295,7 +314,8 @@ jobs:
             "${{ needs.release-plan.outputs.version }}" \
             29 \
             build-wasi \
-            release-wasi
+            release-wasi \
+            release-catalog/plugins.json
       - name: Upload WASI release package
         uses: actions/upload-artifact@v6
         with:
@@ -306,10 +326,14 @@ jobs:
   emscripten-build:
     name: 🌐 Emscripten bundle
     runs-on: ubuntu-latest
-    needs: [release-plan]
+    needs: [release-plan, linux-build]
     if: ${{ needs.release-plan.outputs.release == 'True' }}
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-catalog
+          path: release-catalog
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -342,7 +366,8 @@ jobs:
             "${{ needs.release-plan.outputs.version }}" \
             4.0.1 \
             build-emscripten \
-            release-emscripten
+            release-emscripten \
+            release-catalog/plugins.json
       - name: Upload Emscripten release package
         uses: actions/upload-artifact@v6
         with:
@@ -429,6 +454,8 @@ jobs:
           cp AUTHORS.md   $dst/AUTHORS.txt
           cp include/frei0r.h include/frei0r.hpp $dst/
           cp frei0r-bin/release-win64-pkgconfig/frei0r.pc $dst/
+          python3 cmake/release_catalog.py install frei0r-bin/release-catalog/plugins.json \
+            "$dst" "${{ needs.publish-release.outputs.version }}" --modules "$dst"
           echo "${{ needs.publish-release.outputs.version }}" > $dst/VERSION.txt
           zip -r -9 $dst.zip $dst
 
@@ -444,6 +471,8 @@ jobs:
           cp AUTHORS.md   $dst/AUTHORS.txt
           cp include/frei0r.h include/frei0r.hpp $dst/
           cp frei0r-bin/release-osx-pkgconfig/frei0r.pc $dst/
+          python3 cmake/release_catalog.py install frei0r-bin/release-catalog/plugins.json \
+            "$dst" "${{ needs.publish-release.outputs.version }}" --modules "$dst"
           echo "${{ needs.publish-release.outputs.version }}" > $dst/VERSION.txt
           zip -r -9 $dst.zip $dst
 
@@ -459,6 +488,8 @@ jobs:
           cp AUTHORS.md   $dst/AUTHORS.txt
           cp include/frei0r.h include/frei0r.hpp $dst/
           cp frei0r-bin/release-linux-pkgconfig/frei0r.pc $dst/
+          python3 cmake/release_catalog.py install frei0r-bin/release-catalog/plugins.json \
+            "$dst" "${{ needs.publish-release.outputs.version }}" --modules "$dst"
           echo "${{ needs.publish-release.outputs.version }}" > $dst/VERSION.txt
           tar cvfz $dst.tar.gz $dst
 
