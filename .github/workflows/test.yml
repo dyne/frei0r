@@ -36,10 +36,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - name: Build using nmake
         run: |
-          cmake -S . -B build -G "NMake Makefiles" -D BUILD_TESTING=OFF -D WITHOUT_OPENCV=1 -D WITHOUT_CAIRO=1 -D WITHOUT_GAVL=1
+          cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -D BUILD_TESTING=OFF -D WITHOUT_OPENCV=1 -D WITHOUT_CAIRO=1 -D WITHOUT_GAVL=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build
+      - name: Validate all win64 plugin dependencies
+        run: .github/scripts/check-windows-release.ps1 -PluginRoot build/src
+      - name: Test Windows dependency gate failure cases
+        run: test/windows-release-checks.ps1
+      - name: Test brightness without developer runtimes
+        run: .github/scripts/test-windows-release.ps1 -PluginRoot build/src
       - name: Build and run tonal compatibility contracts
         run: |
           cmake -S test/tonal -B build-tonal -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
