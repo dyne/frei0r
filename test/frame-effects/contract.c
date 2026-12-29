@@ -29,7 +29,7 @@ static void parameters(f0r_instance_t p,unsigned int phase)
   f0r_get_plugin_info(&info);
   for(i=0;i<info.num_params;++i) {
     double v=values[(phase+i)%6];
-    if(is("cartoon"))v=i?(phase%4)/256.0:values[phase%6];
+    if(is("cartoon"))v=i?(phase==23?1:(phase%4)/256.0):values[phase%6];
     if(is("dither"))v=i?((phase-1)%10)/9.0:((phase-1)%49)/48.0;
     if(is("filmgrain")) {
       static const double presets[][7]={{0,0,0,0,0,0,0},{0.5,0.75,1,0.5,0,0.2,0.5},
@@ -51,7 +51,7 @@ static int contrast(const unsigned char *a,const unsigned char *b)
   return sum;
 }
 static int reference(f0r_instance_t p,const unsigned char *src,unsigned char *dst,
-                     unsigned int w,unsigned int h,int alias)
+                     unsigned int w,unsigned int h)
 {
   unsigned int x,y,c;
   if(is("scanline0r")) {
@@ -104,14 +104,16 @@ static int reference(f0r_instance_t p,const unsigned char *src,unsigned char *ds
     return 1;
   }
   if(is("cartoon")) {
-    double trip,diff,threshold;int d,xx,yy;
+    double trip,diff,threshold;int d;
     f0r_get_param_value(p,&trip,0);f0r_get_param_value(p,&diff,1);
     d=(int)(diff*256);threshold=1.0/(1.0-trip)-1.0;
-    if(alias)memcpy(dst,src,(size_t)w*h*4);else memset(dst,0xa5,(size_t)w*h*4);
-    for(yy=d;yy<(int)h-1-d;++yy)for(xx=d;xx<(int)w-1-d;++xx) {
-      ptrdiff_t i=((ptrdiff_t)yy*w+xx)*4,row=(ptrdiff_t)w*4*d;
-      int edge=contrast(src+i-4*d,src+i+4*d)>threshold||contrast(src+i-row,src+i+row)>threshold||
-        contrast(src+i-row-4*d,src+i+row+4*d)>threshold||contrast(src+i-row+4*d,src+i+row-4*d)>threshold;
+    for(y=0;y<h;++y)for(x=0;x<w;++x) {
+      /* Neighbours outside of the frame use the nearest pixel inside it. */
+      size_t l=x<(unsigned int)d?0:x-d,r=x+d<w?x+d:w-1,i=((size_t)y*w+x)*4;
+      const unsigned char *up=src+(size_t)(y<(unsigned int)d?0:y-d)*w*4,*row=src+(size_t)y*w*4,
+        *down=src+(size_t)(y+d<h?y+d:h-1)*w*4;
+      int edge=contrast(row+4*l,row+4*r)>threshold||contrast(up+4*x,down+4*x)>threshold||
+        contrast(up+4*l,down+4*r)>threshold||contrast(up+4*r,down+4*l)>threshold;
       for(c=0;c<3;++c)dst[i+c]=edge?0:src[i+c]&0xe0;
       dst[i+3]=edge?255:src[i+3];
     }
@@ -148,10 +150,10 @@ static int exercise(unsigned int w,unsigned int h,FILE *dump)
       for(i=3;i<bytes;i+=4)((unsigned char*)expected)[i]=s[i];
       compare("preserve-alpha",w,h,phase,expected,out);
     }
-    if(reference(a,(unsigned char*)input,(unsigned char*)expected,w,h,0))compare("byte-reference",w,h,phase,expected,out);
+    if(reference(a,(unsigned char*)input,(unsigned char*)expected,w,h))compare("byte-reference",w,h,phase,expected,out);
     srand(seed);f0r_update(b,time,alias,alias);next_replay=rand();
     ++checks;if(next!=next_replay)++failures;
-    if(reference(a,(unsigned char*)input,(unsigned char*)expected,w,h,1))compare("alias-reference",w,h,phase,expected,alias);
+    if(reference(a,(unsigned char*)input,(unsigned char*)expected,w,h))compare("alias-reference",w,h,phase,expected,alias);
     else if(!is("distort0r"))compare("in-place",w,h,phase,out,alias);
     if(dump) {
       fprintf(dump,"%u %u %u separate\n",w,h,phase);if(fwrite(out,1,bytes,dump)!=bytes)status=2;

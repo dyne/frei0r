@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdint.h>
+#include <algorithm>
 #include <vector>
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -89,9 +90,6 @@ public:
     const int d = (int)(diffspace * 256);
     const int w = m_w;
     const int h = m_h;
-    const int x_end = w - (1 + d);
-    const int y_end = h - (1 + d);
-    if (d >= x_end || d >= y_end) return;
 
     const double thresh_d = 1.0 / (1.0 - triplevel) - 1.0;
     int thresh_i;
@@ -118,15 +116,30 @@ public:
     const __m128i vthresh = _mm_set1_epi32(thresh_i);
 #endif
 
-    for (int y = d; y < y_end; ++y) {
+    for (int y = 0; y < h; ++y) {
       const uint32_t* row_c = in + (size_t)y * w;
-      const uint32_t* row_u = in + (size_t)(y - d) * w;
-      const uint32_t* row_d = in + (size_t)(y + d) * w;
+      const uint32_t* row_u = in + (size_t)std::max(y - d, 0) * w;
+      const uint32_t* row_d = in + (size_t)std::min(y + d, h - 1) * w;
       uint32_t* out_row = out + (size_t)y * w;
 
-      int x = d;
+      /* Neighbours outside of the frame use the nearest pixel inside it. */
+      const auto draw = [=](int x) {
+        const int l = std::max(x - d, 0);
+        const int r = std::min(x + d, w - 1);
+        if (gm_error(row_c[l], row_c[r]) > thresh_i ||
+            gm_error(row_u[x], row_d[x]) > thresh_i ||
+            gm_error(row_u[l], row_d[r]) > thresh_i ||
+            gm_error(row_u[r], row_d[l]) > thresh_i) {
+          out_row[x] = blk;
+        } else {
+          out_row[x] = row_c[x] & frei0r_rgba(0xe0, 0xe0, 0xe0, 255);
+        }
+      };
+
+      int x = 0;
+      for (; x < d && x < w; ++x) draw(x);
 #if defined(__SSE2__)
-      for (; x + 4 <= x_end; x += 4) {
+      for (; x + 4 <= w - d; x += 4) {
         __m128i e0 = gm_error_sse2(_mm_loadu_si128((const __m128i*)(row_c + x - d)),
                                    _mm_loadu_si128((const __m128i*)(row_c + x + d)),
                                    zero, rgb_mask);
@@ -150,16 +163,7 @@ public:
         _mm_storeu_si128((__m128i*)(out_row + x), res);
       }
 #endif
-      for (; x < x_end; ++x) {
-        if (gm_error(row_c[x - d], row_c[x + d]) > thresh_i ||
-            gm_error(row_u[x],     row_d[x])     > thresh_i ||
-            gm_error(row_u[x - d], row_d[x + d]) > thresh_i ||
-            gm_error(row_u[x + d], row_d[x - d]) > thresh_i) {
-          out_row[x] = blk;
-        } else {
-          out_row[x] = row_c[x] & frei0r_rgba(0xe0, 0xe0, 0xe0, 255);
-        }
-      }
+      for (; x < w; ++x) draw(x);
     }
   }
 
