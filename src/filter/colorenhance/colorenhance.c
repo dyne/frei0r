@@ -45,7 +45,7 @@ static void make_sigmoid_lut(uint8_t *lut, float base, float steep)
 
 int f0r_init(void) 
 {
-    return 0;
+    return 1;
 }
 
 void f0r_deinit(void) {}

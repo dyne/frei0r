@@ -211,8 +211,7 @@ int main(int argc, char **argv)
   if (argc != 1 && !lifetime && (argc != 3 || strcmp(argv[1], "--dump"))) return 2;
   if (argc == 3 && !(dump = fopen(argv[2], "wb"))) return 2;
   status = f0r_init();
-  /* The upstream ColorEnhance initializer returns zero without resources.
-   * Exercise its existing rendering implementation explicitly in this fixture. */
+  /* Allow zero from older ColorEnhance snapshots so their renderer can be tested. */
   if (!status && strcmp(GRADING_PLUGIN, "colorenhance")) return 2;
   status = 0;
   for (i = 0; i < sizeof(sizes)/sizeof(sizes[0]); ++i)

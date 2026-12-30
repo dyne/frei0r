@@ -579,8 +579,11 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  // always initialize plugin first
-  f0r_init();
+  if (!f0r_init()) {
+    contract_error(file, -1, "f0r_init failed");
+    dlclose(dl_handle);
+    return 1;
+  }
   // get info about plugin
   f0r_get_plugin_info(&pi);
   contract_errors += validate_plugin_info(&pi);
