@@ -101,7 +101,7 @@ extern "C" {
 
 int f0r_init()
 {
-    return 0;
+    return 1;
 }
 
 f0r_instance_t f0r_construct(unsigned int width, unsigned int height)

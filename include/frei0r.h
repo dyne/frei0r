@@ -281,6 +281,8 @@
 
 /**
  * f0r_init() is called once when the plugin is loaded by the application.
+ * \return 1 on success (including when no initialization is needed),
+ * or 0 on failure.
  * \see f0r_deinit
  */
 FREI0R_PUBLIC int f0r_init(void);

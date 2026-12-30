@@ -64,9 +64,8 @@ checks this. For complete big-endian LUT comparisons, `--word-reference --dump
 PATH` reverses input/output bytes around the unchanged upstream word kernel;
 its historical alias failures are retained separately.
 
-ColorEnhance's upstream initializer returns zero without allocating resources.
-The fixture explicitly exercises its existing renderer; no initializer or
-optimization change is included for that effect.
+The fixture accepts zero from the no-op initializer in older ColorEnhance
+snapshots so it can test their renderer.
 
 All retained paths have complete native/scalar/s390x frame comparisons. Private
 task evidence retains immutable source pins, sanitizer failures and passes,

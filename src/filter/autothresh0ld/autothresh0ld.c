@@ -56,7 +56,7 @@ static void gen_sigmoid_lut (uint8_t lut[256][256], float slope)
 
 int f0r_init()
 {
-    return 0;
+    return 1;
 }
 
 void f0r_deinit() {}
