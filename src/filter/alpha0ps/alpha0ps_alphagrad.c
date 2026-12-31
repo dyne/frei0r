@@ -23,6 +23,7 @@ Copyright (C) 2010  Marko Cebokli    http://lea.hamradio.si/~s57uuu
 
 */
 
+#include <float.h>
 #include <stdio.h>
 #include <frei0r.h>
 #include <stdlib.h>
@@ -62,6 +63,18 @@ int op;
 
 } inst;
 
+/* x87 can retain excess precision across assignments in GNU C mode.
+ * Round at the same points as single-precision gradient arithmetic. */
+static inline float round_to_float(float value)
+{
+#if FLT_EVAL_METHOD > 0
+	volatile float rounded = value;
+	return rounded;
+#else
+	return value;
+#endif
+}
+
 static void fill_grad(inst *in)
 {
 int i,j;
@@ -70,7 +83,7 @@ float st,ct,po,wd,d,a;
 st=sinf(in->tilt);
 ct=cosf(in->tilt);
 po=(-in->w/2.0+in->poz*in->w)*1.5;
-wd=in->wdt*in->w;
+wd=round_to_float(in->wdt*in->w);
 
 if (in->min==in->max)
 	{
@@ -84,10 +97,12 @@ float range = in->max - in->min;
 for (i=0;i<in->h;i++)
 	{
 	uint8_t *row = in->gr8 + (size_t)i * in->w;
+	float y = round_to_float((i-in->h/2)*ct);
 	for (j=0;j<in->w;j++)
 		{
 		// Preserve the original intermediate rounding before alpha truncation.
-		d=(i-in->h/2)*ct+(j-in->w/2)*st-po;
+		float x = round_to_float((j-in->w/2)*st);
+		d=round_to_float(y+x)-po;
 		if (fabsf(d)>half_wd)
 			{
 			if (d>0.0f)
