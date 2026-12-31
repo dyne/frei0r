@@ -416,7 +416,8 @@ static void make_alphamap(unsigned char *amap, tocka2 vog[], int wo, int ho, flo
 		if ((r23<rmin) && (nots[1]!=1)) rmin=r23;
 		if ((r34<rmin) && (nots[2]!=1)) rmin=r34;
 		if ((r41<rmin) && (nots[3]!=1)) rmin=r41;
-		if ((map[2*(i*wo+j)]>=0.0)&&(map[2*(i*wo+j)+1]>=0.0))
+		// remap32 treats x == 0 as background, including on triangle edges.
+		if ((map[2*(i*wo+j)]>0.0)&&(map[2*(i*wo+j)+1]>=0.0))
 		{	//inside
 			if (rmin<=feath) //border area
 				amap[i*wo+j]=255*(rmin/feath);
