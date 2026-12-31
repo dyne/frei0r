@@ -17,6 +17,7 @@
  * Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <float.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -59,6 +60,11 @@ static void rebuild_map(lenscorrection_instance_t* inst)
 		for (x = 0; x < w; x++) {
 			double off_x = x - xcenter;
 			double radius_sq = ((off_x * off_x) + off_y2) * normallise_radius_sq;
+			/* Round the multiplier to double on x87 before truncating
+			 * coordinates at integer pixel boundaries. */
+#if FLT_EVAL_METHOD > 1
+			volatile
+#endif
 			double radius_mult = radius_sq * mult_sq + radius_sq * radius_sq * mult_qd + 1.0;
 			int sx = (int)(xcenter + radius_mult * off_x);
 			int sy = (int)(ycenter + radius_mult * off_y);
