@@ -146,6 +146,10 @@ static inline void gateweave_shift_picture(const uint32_t* in, uint32_t* out, do
         shift_component_y = w;
     }
 
+    // the direction is in the components now, so the amounts to blend have to be positive
+    shift_x = fabs(shift_x);
+    shift_y = fabs(shift_y);
+
     uint32_t v = 0;
     for(unsigned int i = 0; i < w * h; i++)
     {
@@ -163,6 +167,11 @@ static inline void gateweave_shift_picture(const uint32_t* in, uint32_t* out, do
                 v = gateweave_blend_color(*(buf + i + shift_component_y), *(buf + i + shift_component_x + shift_component_y), shift_x);
                 *(out + i) = gateweave_blend_color(*(buf + i), v, shift_y);
             }
+        }
+        else
+        {
+            // there is nothing to blend with at the edge of the picture
+            *(out + i) = *(buf + i);
         }
     }
     free(buf);

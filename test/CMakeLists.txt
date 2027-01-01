@@ -95,6 +95,12 @@ if(NOT MSVC)
   target_link_libraries(slitscan0r-contract PRIVATE m)
 endif()
 add_test(NAME slitscan0r-contract COMMAND slitscan0r-contract)
+add_executable(gateweave-contract gateweave-contract.c
+  ${CMAKE_SOURCE_DIR}/src/filter/gateweave/gateweave.c)
+if(NOT MSVC)
+  target_link_libraries(gateweave-contract PRIVATE m)
+endif()
+add_test(NAME gateweave-contract COMMAND gateweave-contract)
 
 # This intentionally compiles plugins with private entry point names so that
 # the archive/registry path can be exercised without changing MODULE targets.
